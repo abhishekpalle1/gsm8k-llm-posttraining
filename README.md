@@ -231,15 +231,19 @@ See [Pipeline](#pipeline) for the smoke checks and gates to run before each full
 # Phase 1: Data
 uv run python -m src.data.prepare_data
 
-# Phase 2: Baseline
+# Phase 2: Baseline (test set)
 uv run python -m src.evaluation.evaluate --name baseline
 
-# Phase 3: LoRA SFT (audit -> train -> merge -> sanity check) + Eval
+# Phase 3: LoRA SFT (audit -> train -> merge -> sanity check) + val gate (not a table row)
 uv run python -m src.training.train_sft --config configs/sft_config.yaml
-uv run python -m src.evaluation.evaluate --name sft --adapter ./checkpoints/qwen-gsm8k-sft
+uv run python -m src.evaluation.evaluate --name sft_val --data data/processed/val.jsonl \
+    --adapter ./checkpoints/qwen-gsm8k-sft --no-sampling --min-format-compliance 0.9
 
-# Phase 4: GRPO + Eval
+# Phase 4: GRPO
 uv run python -m src.training.train_grpo --config configs/grpo_config.yaml
+
+# Phase 5: Final test-set evals (these populate the tables)
+uv run python -m src.evaluation.evaluate --name sft --adapter ./checkpoints/qwen-gsm8k-sft
 uv run python -m src.evaluation.evaluate --name grpo --model ./checkpoints/qwen-gsm8k-sft-merged \
     --adapter ./checkpoints/qwen-gsm8k-grpo
 ```
