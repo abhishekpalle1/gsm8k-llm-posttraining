@@ -104,8 +104,8 @@ The script fails if any question appears in two training splits.
 ### Phase 2: baseline evaluation
 
 ```bash
+uv run python -m src.evaluation.evaluate --name baseline_smoke --limit 20 --no-sampling   # quick check first
 uv run python -m src.evaluation.evaluate --name baseline              # -> reports/baseline_eval.jsonl + baseline_summary.json
-uv run python -m src.evaluation.evaluate --name baseline_smoke --limit 20 --no-sampling   # quick check
 ```
 
 Metrics:
@@ -145,7 +145,14 @@ uv run python -m src.evaluation.evaluate --name sft_val --data data/processed/va
 ```bash
 uv run python -m src.training.train_grpo --max-steps 20   # smoke test: no OOM + non-zero group reward variance
 uv run python -m src.training.train_grpo                  # full run, max_steps=300
-uv run python -m src.training.train_grpo --reference-free # beta=0.0 / ref_model=None variant
+```
+
+Optional ablation (not required before Phase 5): a reference-free run (`beta=0.0` / `ref_model=None`). Give it
+its own `--output-dir` so it doesn't overwrite the main GRPO adapter. Its summary goes to
+`reports/qwen-gsm8k-grpo-reference-free_train_summary.json`.
+
+```bash
+uv run python -m src.training.train_grpo --reference-free --output-dir ./checkpoints/qwen-gsm8k-grpo-reference-free
 ```
 
 - **Policy:** `./checkpoints/qwen-gsm8k-sft-merged` plus a fresh LoRA adapter with the same settings as SFT.
@@ -166,12 +173,19 @@ uv run python -m src.training.train_grpo --reference-free # beta=0.0 / ref_model
 uv run python -m src.evaluation.evaluate --name sft  --adapter ./checkpoints/qwen-gsm8k-sft
 uv run python -m src.evaluation.evaluate --name grpo --model ./checkpoints/qwen-gsm8k-sft-merged \
     --adapter ./checkpoints/qwen-gsm8k-grpo
-# After the merged dir is deleted, rebuild GRPO from base + both adapters (merged in order):
-#   --model Qwen/Qwen2.5-1.5B-Instruct --adapter ./checkpoints/qwen-gsm8k-sft --adapter ./checkpoints/qwen-gsm8k-grpo
 uv run python -m src.evaluation.compare diff reports/sft_eval.jsonl reports/grpo_eval.jsonl --labels SFT GRPO \
     --output reports/sft_vs_grpo_changes.jsonl
 uv run python -m src.evaluation.compare table reports/baseline_summary.json reports/sft_summary.json \
     reports/grpo_summary.json --labels Base SFT GRPO
+```
+
+**Post-cleanup reproduction (not part of the main path):** after `./checkpoints/qwen-gsm8k-sft-merged` has been
+deleted (see [Safe cleanup order](#safe-cleanup-order)), you can still evaluate GRPO. The base model plus both
+adapters, merged in order, rebuild the same weights:
+
+```bash
+uv run python -m src.evaluation.evaluate --name grpo --model Qwen/Qwen2.5-1.5B-Instruct \
+    --adapter ./checkpoints/qwen-gsm8k-sft --adapter ./checkpoints/qwen-gsm8k-grpo
 ```
 
 ## Results

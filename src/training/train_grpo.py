@@ -20,6 +20,7 @@ import argparse  # noqa: E402
 import inspect  # noqa: E402
 import sys  # noqa: E402
 import time  # noqa: E402
+from pathlib import Path  # noqa: E402
 from typing import Any  # noqa: E402
 
 import torch  # noqa: E402
@@ -109,6 +110,13 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def summary_path(output_dir: str) -> str:
+    """Keep the main run's summary name stable; ablations with their own --output-dir get their own file."""
+    if Path(output_dir).resolve() == Path(GRPO_OUTPUT_DIR).resolve():
+        return "reports/grpo_train_summary.json"
+    return f"reports/{Path(output_dir).name}_train_summary.json"
+
+
 def resolve_training_kwargs(args: argparse.Namespace, dtype: torch.dtype) -> tuple[dict[str, Any], dict]:
     training_overrides, lora_overrides = load_stage_overrides(args.config)
     kwargs = {**GRPO_TRAINING_DEFAULTS, **training_overrides}
@@ -183,7 +191,7 @@ def main(argv: list[str] | None = None) -> None:
 
     verdict = monitor.verdict()
     write_run_summary(
-        "reports/grpo_train_summary.json",
+        summary_path(kwargs["output_dir"]),
         {
             "stage": "grpo",
             "policy_init": args.model_path,
