@@ -161,6 +161,7 @@ uv run python -m src.training.train_grpo --reference-free --output-dir ./checkpo
   - `accuracy_reward`: +1.0 via `math_verify`, with a `|pred − gold| < 1e-5` fallback.
 - **GRPOConfig:** `learning_rate=1e-6`, batch 1 × grad-accum 4, `num_generations=4`,
   `max_completion_length=512`, `beta=0.04`, `logging_steps=10`, `save_steps=50`, `scale_rewards="group"`,
+  `loss_type="dapo"`, `epsilon=0.2`,
   `output_dir=./checkpoints/qwen-gsm8k-grpo`.
 - **Prompt length:** `max_prompt_length=512` is enforced by dropping longer prompts, because TRL 1.x removed the
   config field.
@@ -188,16 +189,48 @@ uv run python -m src.evaluation.evaluate --name grpo --model Qwen/Qwen2.5-1.5B-I
     --adapter ./checkpoints/qwen-gsm8k-sft --adapter ./checkpoints/qwen-gsm8k-grpo
 ```
 
-## Results
+## Results & Timing
 
-| Evaluation Dimension | Base (Qwen2.5-1.5B-Instruct) | + SFT Adapter | + GRPO Adapter |
-| :--- | :--- | :--- | :--- |
-| Greedy Exact Match (T=0, %) | Pending final run | Pending final run | Pending final run |
-| Sampled Pass@1 (T=0.7, %) | Pending final run | Pending final run | Pending final run |
-| Sampled Pass@4 (T=0.7, %) | Pending final run | Pending final run | Pending final run |
-| Format Compliance (%) | Pending final run | Pending final run | Pending final run |
-| Mean Completion Length (tokens) | Pending final run | Pending final run | Pending final run |
-| Peak Memory / Wall Time | Baseline reference | Pending run log | Pending run log |
+All evaluations run locally on **32 GB Apple Silicon (MPS, FP32 by default; note `dtype` in summaries if overridden)** using `Qwen/Qwen2.5-1.5B-Instruct` (`uv run python -m src.evaluation.evaluate`). Evaluation summaries are isolated by `--name` under `reports/<name>_summary.json`. Training summaries are written to `reports/sft_train_summary.json` and `reports/grpo_train_summary.json` (`train_sft.py` uses a fixed path that smoke/ablation runs can overwrite). Saved metric rates are fractions in `[0, 1]`; multiply by 100 for percentages.
+
+### Accuracy & Format Compliance
+
+| Stage | Checkpoint / Config | Greedy EM (Flexible) (`greedy.greedy_em`) | Greedy EM (Strict XML) (`greedy.greedy_em_strict`) | Pass@1 (T=0.7, Flex) (`sampled.pass@1`) | Pass@4 (T=0.7, Flex) (`sampled.pass@4`) | Format Compliance (`greedy.format_compliance`) | Cond. Acc. / Valid (`greedy.conditional_accuracy`) | Valid Format, Wrong / All* (`greedy.format_valid_but_wrong_rate`) |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Baseline** | `Qwen/Qwen2.5-1.5B-Instruct` (greedy T=0 + 4 samples T=0.7) | — | — | — | — | — | — | — |
+| **SFT** | LoRA `r=16, alpha=32` (2K GSM8K, 2 epochs; eval on test 1,319) | — | — | — | — | — | — | — |
+| **GRPO** | `beta=0.04`, `G=4`, `loss_type=dapo`, `epsilon=0.2`, `scale_rewards=group`, `lr=1e-6`, fresh LoRA `r=16` (300 steps) | — | — | — | — | — | — | — |
+
+### Length, Truncation, Memory & Wall Time
+
+| Stage | Artifact | Avg Tokens All (`greedy.mean_completion_length`) | Avg Tokens Correct (Flex)* (`greedy.mean_length_correct`) | Avg Tokens Incorrect (Flex)* (`greedy.mean_length_incorrect`) | Clipped Ratio (512 new tokens) (`greedy.clipped_ratio`) | End-of-Run MPS Mem (GB)* | Eval Wall Time (incl. load)* | Train Wall Time (`trainer.train()`) |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Baseline** | `reports/baseline_summary.json` | — | — | — | — | — | — | N/A |
+| **SFT** | `reports/sft_summary.json` + `sft_train_summary.json` | — | — | — | — | — | — | — |
+| **GRPO** | `reports/grpo_summary.json` + `grpo_train_summary.json` | — | — | — | — | — | — | — |
+
+*\*Footnotes: (1) `Valid Format, Wrong / All` uses all test questions as the denominator, not only format-valid ones. (2) `Avg Tokens Correct/Incorrect` use flexible correctness on greedy completions only. (3) MPS memory is a single end-of-run `driver_allocated_memory()` reading (not a true high-water mark). (4) Eval wall time includes model loading and adapter merging (greedy + 4x sampled over 1,319 test questions); train wall time covers `trainer.train()` only.*
+
+### Reproducing & Populating This Table
+
+See [Pipeline](#pipeline) for the smoke checks and gates to run before each full job.
+
+```bash
+# Phase 1: Data
+uv run python -m src.data.prepare_data
+
+# Phase 2: Baseline
+uv run python -m src.evaluation.evaluate --name baseline
+
+# Phase 3: LoRA SFT (audit -> train -> merge -> sanity check) + Eval
+uv run python -m src.training.train_sft --config configs/sft_config.yaml
+uv run python -m src.evaluation.evaluate --name sft --adapter ./checkpoints/qwen-gsm8k-sft
+
+# Phase 4: GRPO + Eval
+uv run python -m src.training.train_grpo --config configs/grpo_config.yaml
+uv run python -m src.evaluation.evaluate --name grpo --model ./checkpoints/qwen-gsm8k-sft-merged \
+    --adapter ./checkpoints/qwen-gsm8k-grpo
+```
 
 ## Safe cleanup order
 

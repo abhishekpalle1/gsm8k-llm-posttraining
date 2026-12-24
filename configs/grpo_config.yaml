@@ -12,6 +12,8 @@ training:
   max_completion_length: 512
   beta: 0.04                       # 0.0 (or --reference-free) -> no reference model
   scale_rewards: group             # A_i = (r_i - mean(r)) / (std(r) + eps) within each group
+  loss_type: dapo                  # pinned (TRL 1.20 default) so the run summary records it
+  epsilon: 0.2                     # PPO-style clip range; pinned (TRL 1.20 default)
   max_steps: 300                   # --max-steps 20 for the smoke test
   logging_steps: 10
   save_steps: 50
