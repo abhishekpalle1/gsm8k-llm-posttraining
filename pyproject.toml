@@ -1,0 +1,40 @@
+[project]
+name = "gsm8k-llm-posttraining"
+version = "0.1.0"
+description = "SFT (LoRA) + GRPO post-training of Qwen2.5-1.5B-Instruct on GSM8K, targeting Apple Silicon (MPS)."
+readme = "README.md"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "torch>=2.6",
+    "transformers>=5.0,<6",
+    "datasets>=3.0",
+    "peft>=0.17",
+    "trl>=1.20,<2",
+    "accelerate>=1.10",
+    "math-verify[antlr4-13-2]>=0.8",
+    "pyyaml>=6.0",
+    "wandb>=0.21",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.6",
+]
+
+[tool.uv]
+# Scripts are run as modules from the repo root (`uv run python -m src...`); no wheel is built.
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = ["docs"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]

@@ -1,0 +1,24 @@
+# Shared model / adapter settings. The `lora:` block is applied by both training scripts (and can be
+# overridden per stage); the other keys document the defaults hard-coded in src/training/common.py.
+base_model: Qwen/Qwen2.5-1.5B-Instruct
+artifacts:
+  sft_adapter: ./checkpoints/qwen-gsm8k-sft
+  sft_merged: ./checkpoints/qwen-gsm8k-sft-merged
+  grpo_adapter: ./checkpoints/qwen-gsm8k-grpo
+
+# Precision policy: bfloat16 on CUDA, float32 elsewhere (Apple Silicon MPS stays float32).
+# fp16 is disabled by default; train_grpo.py --dtype float16 exists only for OOM recovery.
+dtype: auto
+device: auto  # mps -> cuda -> cpu
+
+lora:
+  r: 16
+  lora_alpha: 32
+  lora_dropout: 0.05
+  target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+  bias: none
+  task_type: CAUSAL_LM
+
+system_prompt: >-
+  Solve the math problem step by step. Put your reasoning inside <think></think> tags
+  and only the final numeric answer inside <answer></answer> tags.
