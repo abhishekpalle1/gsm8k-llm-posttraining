@@ -20,29 +20,24 @@ RL orchestration.
 | SFT | LoRA adapter `./checkpoints/qwen-gsm8k-sft` (+ temporary merged copy `./checkpoints/qwen-gsm8k-sft-merged`) |
 | GRPO | LoRA adapter `./checkpoints/qwen-gsm8k-grpo`, trained on top of the merged SFT weights |
 
-## Environment (`uv`)
+## Setup
 
-`uv` is the only supported workflow. Dependencies live in `pyproject.toml`, and `.python-version` pins Python
-3.12 (`requires-python = ">=3.11,<3.14"`). There is no `requirements.txt`.
+This project uses [`uv`](https://docs.astral.sh/uv/) for environment and dependency management:
 
-**Authoring machine (work laptop, may have no Hugging Face Hub or PyPI access):** you only need to edit code and
-push. `uv lock` / `uv sync` are *not* required to succeed there, and `uv.lock` is intentionally not committed
-from it. The unit tests import no torch, transformers or datasets, and they mock all Hub and model loading. They
-run with any interpreter that has `pytest` (`python -m pytest`), and with `uv run pytest` once an environment
-exists.
-
-**Training machine (32 GB MacBook Air, full network access):**
+- **Dependencies:** declared in `pyproject.toml`, with exact versions locked in `uv.lock`. `uv.lock` is tracked
+  in git, and there is no `requirements.txt`.
+- **Python:** `.python-version` pins Python 3.12 (`requires-python = ">=3.11,<3.14"`).
 
 ```bash
-uv sync                      # resolves deps, creates .venv and generates uv.lock
-git add uv.lock && git commit -m "Add uv.lock generated on Apple Silicon" && git push
-uv run pytest                # offline unit tests
-uv run ruff check .
-uv run python -m src.utils.runtime   # smoke check: device (mps/cuda/cpu), dtype, MPS env, versions
-uv run wandb login           # optional; then pass --report-to wandb to the training scripts
+uv sync                              # create .venv and install the exact locked dependencies
+uv run pytest                        # unit tests
+uv run ruff check .                  # lint
+uv run python -m src.utils.runtime   # smoke check: device (mps/cuda/cpu), dtype, MPS env, library versions
+uv run wandb login                   # optional; then pass --report-to wandb to the training scripts
 ```
 
-`uv.lock` is tracked by git; `.gitignore` explicitly un-ignores it.
+The unit tests run fast and offline. They mock Hugging Face Hub and model loading, and they don't need a GPU or
+MPS.
 
 ## Repository layout
 
@@ -59,6 +54,10 @@ tests/              offline unit tests (fake tokenizer + fake dataset loader)
 reports/            *_summary.json, audits and train summaries (tracked); *.jsonl per-example dumps (ignored)
 checkpoints/        adapters and merged weights (gitignored)
 ```
+
+`data/raw/`, `data/processed/` and `checkpoints/` are intentionally gitignored, so the repo carries no datasets or
+model weights. You rebuild the data locally with `uv run python -m src.data.prepare_data` (see Phase 1). The
+checkpoints are produced by the training scripts.
 
 ## Precision and MPS guardrails
 
@@ -85,7 +84,14 @@ uv run python -m src.data.prepare_data
 
 This loads `openai/gsm8k` (`main`) and shuffles `train` with `seed=42`. It then writes disjoint splits:
 `val.jsonl` [0:300], `sft_train.jsonl` [300:2300] and `grpo_train.jsonl` [2300:7473]. `test.jsonl` holds the
-untouched 1,319 test rows.
+untouched 1,319 test rows. The resulting split counts (also recorded in `data/processed/split_ledger.json`):
+
+| Split | Rows |
+| :--- | ---: |
+| `val` | 300 |
+| `sft_train` | 2,000 |
+| `grpo_train` | 5,173 |
+| `test` | 1,319 |
 
 The script also strips `<<...>>` calculator markers and takes `gold_answer` from after `####` (commas
 removed). Every record uses the shared `<think></think>` / `<answer></answer>` system prompt. Record schemas:
