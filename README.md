@@ -99,14 +99,14 @@ All evaluations run locally on **32 GB Apple Silicon (MPS, FP32 by default; note
 4. **Conditional Accuracy (`greedy.conditional_accuracy`)**
    * **What it measures:** Out of **only the responses that followed the valid XML format**, what percentage got the math answer right?
    * **Formula:**
-     $$\text{Conditional Accuracy} = \frac{\text{Valid Format AND Right Answer}}{\text{All Valid Format Responses}} = \frac{\text{greedy\_em\_strict}}{\text{format\_compliance}}$$
+     $$\text{Conditional Accuracy} = \frac{\text{Valid Format AND Right Answer}}{\text{All Valid Format Responses}} = \frac{\text{Greedy EM (Strict XML)}}{\text{Format Compliance}}$$
    * **In your baseline (1,319 rows):** `58.61% / 87.49%` = **66.98%**.
      *This tells you: "When the model obeys the schema, it gets the right answer ~67% of the time."*
 
 5. **Format Valid, Wrong / All (`greedy.format_valid_but_wrong_rate`)**
    * **What it measures:** Out of **all 1,319 test questions**, what percentage followed the valid XML format perfectly, *yet still gave the wrong math answer*?
    * **Formula:**
-     $$\text{Format Valid, Wrong / All} = \frac{\text{Valid Format AND Wrong Answer}}{\text{Total Test Questions (1,319)}} = \text{format\_compliance} - \text{greedy\_em\_strict}$$
+     $$\text{Format Valid, Wrong / All} = \frac{\text{Valid Format AND Wrong Answer}}{\text{Total Test Questions (1,319)}} = \text{Format Compliance} - \text{Greedy EM (Strict XML)}$$
    * **In your baseline (1,319 rows):** `87.49% - 58.61%` = **28.89%** (subtracting the rounded figures gives 28.88%).
      *This tells you: "Almost 29% of all test problems are pure reasoning errors—formatting wasn't the problem."*
 
