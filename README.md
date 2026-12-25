@@ -28,11 +28,11 @@ All evaluations run locally on **32 GB Apple Silicon (MPS, FP32 by default; note
 
 | Metric | Baseline | SFT | GRPO |
 | :--- | :---: | :---: | :---: |
-| Greedy EM (Flexible) | 66.6% | — | — |
-| Greedy EM (Strict XML) | 58.6% | — | — |
+| Greedy Exact Match (Flexible) | 66.6% | — | — |
+| Greedy Exact Match (Strict XML) | 58.6% | — | — |
 | Format Compliance | 87.5% | — | — |
 | Conditional Accuracy | 67.0% | — | — |
-| Format Valid, Wrong / All* | 28.9% | — | — |
+| Format-Valid but Wrong* | 28.9% | — | — |
 | Pass@1 (T=0.7, Flex) | 60.5% | — | — |
 | Pass@4 (T=0.7, Flex) | 84.6% | — | — |
 
@@ -48,23 +48,23 @@ All evaluations run locally on **32 GB Apple Silicon (MPS, FP32 by default; note
 | Eval Wall Time (h, incl. load)* | 3.5 | — | — |
 | Train Wall Time (h)* | N/A | — | — |
 
-*\*Footnotes: (1) `Format Valid, Wrong / All` uses all test questions as the denominator, not only format-valid ones. (2) `Avg Tokens (Correct/Incorrect)` use flexible correctness on greedy completions only. (3) MPS memory is a single end-of-run `driver_allocated_memory()` reading (not a true high-water mark). (4) Eval wall time includes model loading and adapter merging (greedy + 4x sampled over 1,319 test questions); train wall time covers `trainer.train()` only.*
+*\*Footnotes: (1) `Format-Valid but Wrong` uses all test prompts as the denominator, not only format-valid ones. (2) `Avg Tokens (Correct/Incorrect)` use flexible correctness on greedy completions only. (3) MPS memory is a single end-of-run `driver_allocated_memory()` reading (not a true high-water mark). (4) Eval wall time includes model loading and adapter merging (greedy + 4x sampled over 1,319 test questions); train wall time covers `trainer.train()` only.*
 
 ### Metric Definitions
 
-1. **Greedy EM (Flexible) (`greedy.greedy_em`)**
+1. **Greedy Exact Match (Flexible) (`greedy.greedy_em`)**
    * **What it measures:** Out of all 1,319 test questions, what percentage of the model's single deterministic (greedy, T=0.0) answers match the ground truth when using a flexible fallback extractor (credits the right math answer even if the surrounding XML formatting isn't textbook)?
    * **Formula:**
-     $$\text{Greedy EM (Flexible)} = \frac{\text{Right Answer (Any Format)}}{\text{Total Test Questions (1,319)}}$$
+     $$\text{Greedy Exact Match (Flexible)} = \frac{\text{Right Answer (Any Format)}}{\text{Total Test Questions (1,319)}}$$
    * **Baseline (1,319 questions):** **66.6%**.
      *This tells you: "Ignoring strict formatting rules, the model gets the right math answer on ~66.6% of problems on its first greedy shot."*
 
-2. **Greedy EM (Strict XML) (`greedy.greedy_em_strict`)**
+2. **Greedy Exact Match (Strict XML) (`greedy.greedy_em_strict`)**
    * **What it measures:** Out of all 1,319 test questions, what percentage of the model's greedy (T=0.0) answers both followed the exact required XML format and gave the right math answer?
    * **Formula:**
-     $$\text{Greedy EM (Strict XML)} = \frac{\text{Valid Format AND Right Answer}}{\text{Total Test Questions (1,319)}}$$
+     $$\text{Greedy Exact Match (Strict XML)} = \frac{\text{Valid Format AND Right Answer}}{\text{Total Test Questions (1,319)}}$$
    * **Baseline (1,319 questions):** **58.6%**.
-     *This tells you: "The ~8-point drop from Greedy EM (Flexible) shows some completions got the right math answer without strictly adhering to your required schema."*
+     *This tells you: "The ~8-point drop from Greedy Exact Match (Flexible) shows some completions got the right math answer without strictly adhering to your required schema."*
 
 3. **Format Compliance (`greedy.format_compliance`)**
    * **What it measures:** Out of all 1,319 test questions, what percentage of the model's greedy completions successfully followed the required XML output structure—regardless of whether the math answer was right or wrong?
@@ -76,16 +76,17 @@ All evaluations run locally on **32 GB Apple Silicon (MPS, FP32 by default; note
 4. **Conditional Accuracy (`greedy.conditional_accuracy`)**
    * **What it measures:** Out of **only the responses that followed the valid XML format**, what percentage got the math answer right?
    * **Formula:**
-     $$\text{Conditional Accuracy} = \frac{\text{Valid Format AND Right Answer}}{\text{All Valid Format Responses}} = \frac{\text{Greedy EM (Strict XML)}}{\text{Format Compliance}}$$
+     $$\text{Conditional Accuracy} = \frac{\text{Valid Format AND Right Answer}}{\text{All Valid Format Responses}} = \frac{\text{Greedy Exact Match (Strict XML)}}{\text{Format Compliance}}$$
    * **Baseline (1,319 questions):** 58.6% / 87.5% = **67.0%**.
      *This tells you: "When the model obeys the schema, it gets the right answer ~67% of the time."*
 
-5. **Format Valid, Wrong / All (`greedy.format_valid_but_wrong_rate`)**
-   * **What it measures:** Out of **all 1,319 test questions**, what percentage followed the valid XML format perfectly, *yet still gave the wrong math answer*?
-   * **Formula:**
-     $$\text{Format Valid, Wrong / All} = \frac{\text{Valid Format AND Wrong Answer}}{\text{Total Test Questions (1,319)}} = \text{Format Compliance} - \text{Greedy EM (Strict XML)}$$
-   * **Baseline (1,319 questions):** 87.5% − 58.6% = **28.9%**.
-     *This tells you: "Almost 29% of all test problems are pure reasoning errors—formatting wasn't the problem."*
+5. **Format-Valid but Wrong (`greedy.format_valid_but_wrong_rate`)**
+   * **What it measures:** Out of **all 1,319 test prompts** (not just the format-valid ones), what percentage followed the valid XML format perfectly, *yet still gave the wrong math answer*?
+   * **Formula:** `valid_xml_and_wrong / total_prompts`
+     $$\text{Format-Valid but Wrong} = \frac{\text{Valid XML AND Wrong Answer}}{\text{Total Test Prompts (1,319)}}$$
+     This equals `format_compliance - greedy_em_strict` (Format Compliance − Greedy Exact Match (Strict XML)) only because strict exact matches are a subset of valid-XML outputs. The shortcut does **not** hold for Greedy Exact Match (Flexible), which also credits outputs with broken XML.
+   * **Baseline (1,319 prompts):** 87.5% − 58.6% = **28.9%**.
+     *This tells you: "Roughly 29% of the test set are math/reasoning errors rather than formatting failures."*
 
 6. **Pass@1 (T=0.7, Flex) (`sampled.pass@1`)**
    * **What it measures:** When sampling 4 candidate completions per prompt at temperature `0.7`, the unbiased estimated probability that a single sampled completion gets the right answer (flexible parse).
@@ -107,21 +108,21 @@ All evaluations run locally on **32 GB Apple Silicon (MPS, FP32 by default; note
 **Ground Truth:** `42`
 
 - **Case 1 — Valid XML + right answer:** `<think>50 - 15 = 35 apples left. Then 35 + 7 = 42 apples.</think><answer>42</answer>`
-  Passes **Greedy EM (Flexible)**, **Greedy EM (Strict XML)**, and **Format Compliance**.
+  Passes **Greedy Exact Match (Flexible)**, **Greedy Exact Match (Strict XML)**, and **Format Compliance**.
 - **Case 2 — Valid XML + wrong answer:** `<think>50 - 15 = 34. Then 34 + 7 = 41.</think><answer>41</answer>`
-  Passes **Format Compliance**, fails both **Greedy EM (Flexible)** and **Greedy EM (Strict XML)**, and counts toward **Format Valid, Wrong / All**.
+  Passes **Format Compliance**, fails both **Greedy Exact Match (Flexible)** and **Greedy Exact Match (Strict XML)**, and counts toward **Format-Valid but Wrong**.
 - **Case 3 — Missing/broken XML + right answer:** `First, 50 - 15 = 35. Then 35 + 7 = 42. Therefore, the store has 42 apples.`
-  Passes **Greedy EM (Flexible)** (fallback extractor pulls `42`), but fails **Greedy EM (Strict XML)** and **Format Compliance**.
+  Passes **Greedy Exact Match (Flexible)** (fallback extractor pulls `42`), but fails **Greedy Exact Match (Strict XML)** and **Format Compliance**.
 - **Case 4 — Missing/broken XML + wrong answer:** `First, 50 - 15 = 34. Then 34 + 7 = 41. Therefore, the store has 41 apples.`
-  Fails **Greedy EM (Flexible)**, **Greedy EM (Strict XML)**, and **Format Compliance**. Excluded from **Conditional Accuracy** and does not count toward **Format Valid, Wrong / All**.
+  Fails **Greedy Exact Match (Flexible)**, **Greedy Exact Match (Strict XML)**, and **Format Compliance**. Excluded from **Conditional Accuracy** and does not count toward **Format-Valid but Wrong**.
 
 | Metric | Valid XML + right answer (`<answer>42</answer>`) | Valid XML + wrong answer (`<answer>41</answer>`) | Missing/broken XML + right answer (`...42 apples.`) | Missing/broken XML + wrong answer (`...41 apples.`) |
 | :--- | :---: | :---: | :---: | :---: |
-| Greedy EM (Flexible) | **PASS** | FAIL | **PASS** | FAIL |
-| Greedy EM (Strict XML) | **PASS** | FAIL | FAIL | FAIL |
+| Greedy Exact Match (Flexible) | **PASS** | FAIL | **PASS** | FAIL |
+| Greedy Exact Match (Strict XML) | **PASS** | FAIL | FAIL | FAIL |
 | Format Compliance | **PASS** | **PASS** | FAIL | FAIL |
 | Conditional Accuracy | Contributes to numerator | Contributes to denominator | Excluded (not format-valid) | Excluded (not format-valid) |
-| Format Valid, Wrong / All | No | **YES** | No | No |
+| Format-Valid but Wrong | No | **YES** | No | No |
 | Pass@1 (T=0.7, Flex) | Contributes if sampled | No (unless another sample passes) | Contributes to `pass@k` | No |
 | Pass@4 (T=0.7, Flex) | Contributes if sampled | No (unless another sample passes) | Contributes to `pass@k` | No |
 
@@ -205,7 +206,7 @@ uv run python -m src.evaluation.evaluate --name baseline              # -> repor
 
 Metrics:
 
-- Greedy EM at T=0.0 (flexible parse, plus a strict-format variant).
+- Greedy Exact Match at T=0.0 (flexible parse, plus a strict-format variant).
 - Pass@1 and Pass@4 from 4 samples at T=0.7 (unbiased estimator). Sampling uses plain temperature, so Qwen's
   default top_p, top_k and repetition_penalty don't affect it.
 - Format compliance %, conditional accuracy and the format-valid-but-wrong rate.
