@@ -50,6 +50,15 @@ All evaluations run locally on **32 GB Apple Silicon (MPS, FP32 by default; note
 
 *\*Footnotes: (1) `Format-Valid but Wrong` uses all test prompts as the denominator, not only format-valid ones. (2) `Avg Tokens (Correct/Incorrect)` use flexible correctness on greedy completions only. (3) MPS memory is a single end-of-run `driver_allocated_memory()` reading (not a true high-water mark). (4) Eval wall time includes model loading and adapter merging (greedy + 4x sampled over 1,319 test questions); train wall time covers `trainer.train()` only.*
 
+### Evaluation Protocol (1 Greedy + 4 Sampled)
+
+For each of the 1,319 GSM8K test prompts, the evaluator runs 5 generations in total (1,319 × 5 = 6,595 model generations per full eval):
+
+- **1 Greedy Pass (`T=0.0`):** Deterministic decoding that always picks the highest-probability next token at each step. Used for the headline, reproducible metrics (Greedy Exact Match and greedy format compliance).
+- **4 Sampled Rollouts (`T=0.7`):** Stochastic decoding with moderate randomness that produces 4 independent reasoning paths per prompt. Used to measure output consistency/variance, upper-bound reasoning (Pass@k), and format fragility under sampling (e.g., baseline format compliance drops from 87.5% greedy to 66.8% sampled).
+
+`--no-sampling` skips the 4 sampled rollouts and runs only the 1× greedy pass. It is used for quick validation gates such as `sft_val`.
+
 ### Metric Definitions
 
 1. **Greedy Exact Match (Flexible) (`greedy.greedy_em`)**
