@@ -1,0 +1,37 @@
+{
+  "greedy": {
+    "num_examples": 1319,
+    "greedy_em": 0.6664139499620925,
+    "greedy_em_strict": 0.5860500379075056,
+    "format_compliance": 0.8749052312357847,
+    "conditional_accuracy": 0.669844020797227,
+    "format_valid_but_wrong_rate": 0.288855193328279,
+    "mean_completion_length": 155.04927975739196,
+    "mean_length_correct": 149.0830489192264,
+    "mean_length_incorrect": 166.96818181818182,
+    "clipped_ratio": 0.004548900682335102
+  },
+  "sampled": {
+    "samples_per_example": 4,
+    "pass@1": 0.604814253222138,
+    "pass@4": 0.846095526914329,
+    "pass@1_strict": 0.4188779378316907,
+    "pass@4_strict": 0.7543593631539045,
+    "sampled_format_compliance": 0.6675511751326763,
+    "sampled_mean_completion_length": 160.7048900682335,
+    "sampled_clipped_ratio": 0.0062547384382107656
+  },
+  "run": {
+    "name": "baseline",
+    "model": "Qwen/Qwen2.5-1.5B-Instruct",
+    "adapters": [],
+    "data": "data/processed/test.jsonl",
+    "num_examples": 1319,
+    "device": "mps",
+    "dtype": "torch.float32",
+    "max_new_tokens": 512,
+    "sample_temperature": 0.7,
+    "wall_time_sec": 12526.0,
+    "peak_memory_gb": 9.801760768
+  }
+}

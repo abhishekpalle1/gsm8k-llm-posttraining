@@ -1,0 +1,37 @@
+{
+  "greedy": {
+    "num_examples": 20,
+    "greedy_em": 0.5,
+    "greedy_em_strict": 0.35,
+    "format_compliance": 0.65,
+    "conditional_accuracy": 0.5384615384615384,
+    "format_valid_but_wrong_rate": 0.3,
+    "mean_completion_length": 181.1,
+    "mean_length_correct": 150.4,
+    "mean_length_incorrect": 211.8,
+    "clipped_ratio": 0.05
+  },
+  "sampled": {
+    "samples_per_example": 4,
+    "pass@1": 0.475,
+    "pass@4": 0.8,
+    "pass@1_strict": 0.3125,
+    "pass@4_strict": 0.65,
+    "sampled_format_compliance": 0.55,
+    "sampled_mean_completion_length": 166.025,
+    "sampled_clipped_ratio": 0.0
+  },
+  "run": {
+    "name": "baseline_smoke",
+    "model": "Qwen/Qwen2.5-1.5B-Instruct",
+    "adapters": [],
+    "data": "data/processed/test.jsonl",
+    "num_examples": 20,
+    "device": "mps",
+    "dtype": "torch.float32",
+    "max_new_tokens": 512,
+    "sample_temperature": 0.7,
+    "wall_time_sec": 244.8,
+    "peak_memory_gb": 9.755623424
+  }
+}
