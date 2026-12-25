@@ -39,40 +39,139 @@ uv run wandb login                   # optional; then pass --report-to wandb to 
 The unit tests run fast and offline. They mock Hugging Face Hub and model loading, and they don't need a GPU or
 MPS.
 
-## Repository layout
+## Results & Timing
 
+All evaluations run locally on **32 GB Apple Silicon (MPS, FP32 by default; note `dtype` in summaries if overridden)** using `Qwen/Qwen2.5-1.5B-Instruct` (`uv run python -m src.evaluation.evaluate`). Evaluation summaries are isolated by `--name` under `reports/<name>_summary.json`. Training summaries are written to `reports/sft_train_summary.json` and `reports/grpo_train_summary.json` (`train_sft.py` uses a fixed path that smoke/ablation runs can overwrite). Saved metric rates are fractions in `[0, 1]`; multiply by 100 for percentages.
+
+- **Baseline:** `Qwen/Qwen2.5-1.5B-Instruct` (greedy T=0 + 4 samples T=0.7) · `reports/baseline_summary.json`
+- **SFT:** LoRA `r=16, alpha=32` (2K GSM8K, 2 epochs; eval on test 1,319) · `reports/sft_summary.json` + `sft_train_summary.json`
+- **GRPO:** `beta=0.04`, `G=4`, `loss_type=dapo`, `epsilon=0.2`, `scale_rewards=group`, `lr=1e-6`, fresh LoRA `r=16` (300 steps) · `reports/grpo_summary.json` + `grpo_train_summary.json`
+
+### Accuracy & Format Compliance
+
+| Metric | JSON Key | Baseline | SFT | GRPO |
+| :--- | :--- | :---: | :---: | :---: |
+| Greedy EM (Flexible) | `greedy.greedy_em` | 66.6% | — | — |
+| Greedy EM (Strict XML) | `greedy.greedy_em_strict` | 58.6% | — | — |
+| Format Compliance | `greedy.format_compliance` | 87.5% | — | — |
+| Conditional Accuracy | `greedy.conditional_accuracy` | 67.0% | — | — |
+| Format Valid, Wrong / All* | `greedy.format_valid_but_wrong_rate` | 28.9% | — | — |
+| Pass@1 (T=0.7, Flex) | `sampled.pass@1` | 60.5% | — | — |
+| Pass@4 (T=0.7, Flex) | `sampled.pass@4` | 84.6% | — | — |
+
+### Length, Truncation, Memory & Wall Time
+
+| Metric | Source / Key | Baseline | SFT | GRPO |
+| :--- | :--- | :---: | :---: | :---: |
+| Avg Tokens All | `greedy.mean_completion_length` | `155.05` | — | — |
+| Avg Tokens Correct (Flex)* | `greedy.mean_length_correct` | `149.08` | — | — |
+| Avg Tokens Incorrect (Flex)* | `greedy.mean_length_incorrect` | `166.97` | — | — |
+| Clipped Ratio (512 new tokens) | `greedy.clipped_ratio` | `0.0045` (0.45%) | — | — |
+| End-of-Run MPS Mem (GB)* | `run.peak_memory_gb` / `peak_memory_gb` | `9.80` | — | — |
+| Eval Wall Time (incl. load)* | `run.wall_time_sec` | `12526.0` (3.48h) | — | — |
+| Train Wall Time (`trainer.train()`) | `wall_time_sec` (`*_train_summary.json`) | N/A | — | — |
+
+*\*Footnotes: (1) `Format Valid, Wrong / All` uses all test questions as the denominator, not only format-valid ones. (2) `Avg Tokens Correct/Incorrect` use flexible correctness on greedy completions only. (3) MPS memory is a single end-of-run `driver_allocated_memory()` reading (not a true high-water mark). (4) Eval wall time includes model loading and adapter merging (greedy + 4x sampled over 1,319 test questions); train wall time covers `trainer.train()` only.*
+
+### Metric Definitions
+
+1. **Greedy EM (Flexible) (`greedy.greedy_em`)**
+   * **What it measures:** Out of all 1,319 test questions, what percentage of the model's single deterministic (greedy, T=0.0) answers match the ground truth when using a flexible fallback extractor (credits the right math answer even if the surrounding XML formatting isn't textbook)?
+   * **Formula:**
+     $$\text{Greedy EM (Flexible)} = \frac{\text{Right Answer (Any Format)}}{\text{Total Test Questions (1,319)}}$$
+   * **In your baseline (1,319 rows):** **66.64%**.
+     *This tells you: "Ignoring strict formatting rules, the model gets the right math answer on ~66.6% of problems on its first greedy shot."*
+
+2. **Greedy EM (Strict XML) (`greedy.greedy_em_strict`)**
+   * **What it measures:** Out of all 1,319 test questions, what percentage of the model's greedy (T=0.0) answers both followed the exact required XML format and gave the right math answer?
+   * **Formula:**
+     $$\text{Greedy EM (Strict XML)} = \frac{\text{Valid Format AND Right Answer}}{\text{Total Test Questions (1,319)}}$$
+   * **In your baseline (1,319 rows):** **58.61%**.
+     *This tells you: "The ~8-point drop from Greedy EM (Flexible) shows some completions got the right math answer without strictly adhering to your required schema."*
+
+3. **Format Compliance (`greedy.format_compliance`)**
+   * **What it measures:** Out of all 1,319 test questions, what percentage of the model's greedy completions successfully followed the required XML output structure—regardless of whether the math answer was right or wrong?
+   * **Formula:**
+     $$\text{Format Compliance} = \frac{\text{All Valid Format Responses}}{\text{Total Test Questions (1,319)}}$$
+   * **In your baseline (1,319 rows):** **87.49%**.
+     *This tells you: "About 87.5% of the model's deterministic outputs followed the required schema."*
+
+4. **Conditional Accuracy (`greedy.conditional_accuracy`)**
+   * **What it measures:** Out of **only the responses that followed the valid XML format**, what percentage got the math answer right?
+   * **Formula:**
+     $$\text{Conditional Accuracy} = \frac{\text{Valid Format AND Right Answer}}{\text{All Valid Format Responses}} = \frac{\text{greedy\_em\_strict}}{\text{format\_compliance}}$$
+   * **In your baseline (1,319 rows):** `58.61% / 87.49%` = **66.98%**.
+     *This tells you: "When the model obeys the schema, it gets the right answer ~67% of the time."*
+
+5. **Format Valid, Wrong / All (`greedy.format_valid_but_wrong_rate`)**
+   * **What it measures:** Out of **all 1,319 test questions**, what percentage followed the valid XML format perfectly, *yet still gave the wrong math answer*?
+   * **Formula:**
+     $$\text{Format Valid, Wrong / All} = \frac{\text{Valid Format AND Wrong Answer}}{\text{Total Test Questions (1,319)}} = \text{format\_compliance} - \text{greedy\_em\_strict}$$
+   * **In your baseline (1,319 rows):** `87.49% - 58.61%` = **28.89%** (subtracting the rounded figures gives 28.88%).
+     *This tells you: "Almost 29% of all test problems are pure reasoning errors—formatting wasn't the problem."*
+
+6. **Pass@1 (T=0.7, Flex) (`sampled.pass@1`)**
+   * **What it measures:** When sampling 4 candidate completions per prompt at temperature `0.7`, the unbiased estimated probability that a single sampled completion gets the right answer (flexible parse).
+   * **Formula:**
+     $$\text{Pass@1} = \mathbb{E}\left[1 - \frac{\binom{n - c}{1}}{\binom{n}{1}}\right] = \frac{c}{n} \quad (n = 4)$$
+   * **In your baseline (1,319 rows):** **60.48%**.
+     *This tells you: "A single stochastic sample at T=0.7 is slightly less accurate than greedy decoding (`66.64%`)."*
+
+7. **Pass@4 (T=0.7, Flex) (`sampled.pass@4`)**
+   * **What it measures:** When sampling 4 candidate completions per prompt at temperature `0.7`, the percentage of test questions where **at least one** of the 4 samples gets the right answer (flexible parse).
+   * **Formula:**
+     $$\text{Pass@4} = \mathbb{E}\left[1 - \frac{\binom{n - c}{4}}{\binom{n}{4}}\right] \quad (n = 4)$$
+   * **In your baseline (1,319 rows):** **84.61%**.
+     *This tells you: "The jump from `60.48%` (`pass@1`) to `84.61%` (`pass@4`) confirms the base model already has the latent reasoning capacity that GRPO can amplify."*
+
+### Metric Behavior Examples (GSM8K Gold = 42)
+
+**Prompt:** *A store has 50 apples, sells 15, and receives a shipment of 7. How many apples does it have now?*
+**Ground Truth:** `42`
+
+- **Case 1 — Valid XML + right answer:** `<think>50 - 15 = 35 apples left. Then 35 + 7 = 42 apples.</think><answer>42</answer>`
+  Passes **Greedy EM (Flexible)**, **Greedy EM (Strict XML)**, and **Format Compliance**.
+- **Case 2 — Valid XML + wrong answer:** `<think>50 - 15 = 34. Then 34 + 7 = 41.</think><answer>41</answer>`
+  Passes **Format Compliance**, fails both **Greedy EM (Flexible)** and **Greedy EM (Strict XML)**, and counts toward **Format Valid, Wrong / All**.
+- **Case 3 — Missing/broken XML + right answer:** `First, 50 - 15 = 35. Then 35 + 7 = 42. Therefore, the store has 42 apples.`
+  Passes **Greedy EM (Flexible)** (fallback extractor pulls `42`), but fails **Greedy EM (Strict XML)** and **Format Compliance**.
+- **Case 4 — Missing/broken XML + wrong answer:** `First, 50 - 15 = 34. Then 34 + 7 = 41. Therefore, the store has 41 apples.`
+  Fails **Greedy EM (Flexible)**, **Greedy EM (Strict XML)**, and **Format Compliance**. Excluded from **Conditional Accuracy** and does not count toward **Format Valid, Wrong / All**.
+
+| Metric | Valid XML + right answer (`<answer>42</answer>`) | Valid XML + wrong answer (`<answer>41</answer>`) | Missing/broken XML + right answer (`...42 apples.`) | Missing/broken XML + wrong answer (`...41 apples.`) |
+| :--- | :---: | :---: | :---: | :---: |
+| Greedy EM (Flexible) | **PASS** | FAIL | **PASS** | FAIL |
+| Greedy EM (Strict XML) | **PASS** | FAIL | FAIL | FAIL |
+| Format Compliance | **PASS** | **PASS** | FAIL | FAIL |
+| Conditional Accuracy | Contributes to numerator | Contributes to denominator | Excluded (not format-valid) | Excluded (not format-valid) |
+| Format Valid, Wrong / All | No | **YES** | No | No |
+| Pass@1 (T=0.7, Flex) | Contributes if sampled | No (unless another sample passes) | Contributes to `pass@k` | No |
+| Pass@4 (T=0.7, Flex) | Contributes if sampled | No (unless another sample passes) | Contributes to `pass@k` | No |
+
+### Reproducing & Populating This Table
+
+See [Pipeline](#pipeline) for the smoke checks and gates to run before each full job.
+
+```bash
+# Phase 1: Data
+uv run python -m src.data.prepare_data
+
+# Phase 2: Baseline (test set)
+uv run python -m src.evaluation.evaluate --name baseline
+
+# Phase 3: LoRA SFT (audit -> train -> merge -> sanity check) + val gate (not a table row)
+uv run python -m src.training.train_sft --config configs/sft_config.yaml
+uv run python -m src.evaluation.evaluate --name sft_val --data data/processed/val.jsonl \
+    --adapter ./checkpoints/qwen-gsm8k-sft --no-sampling --min-format-compliance 0.9
+
+# Phase 4: GRPO
+uv run python -m src.training.train_grpo --config configs/grpo_config.yaml
+
+# Phase 5: Final test-set evals (these populate the tables)
+uv run python -m src.evaluation.evaluate --name sft --adapter ./checkpoints/qwen-gsm8k-sft
+uv run python -m src.evaluation.evaluate --name grpo --model ./checkpoints/qwen-gsm8k-sft-merged \
+    --adapter ./checkpoints/qwen-gsm8k-grpo
 ```
-configs/            model_config.yaml (shared LoRA block), sft_config.yaml, grpo_config.yaml
-data/raw/           raw GSM8K snapshot (gitignored)
-data/processed/     val / sft_train / grpo_train / test .jsonl + split_ledger.json (gitignored)
-src/utils/          runtime.py (MPS env, device + dtype resolution), io.py
-src/data/           prepare_data.py
-src/evaluation/     answer_extractor.py, metrics.py, generation.py, evaluate.py, compare.py
-src/rewards/        format_reward.py, accuracy_reward.py
-src/training/       train_sft.py, sft_audit.py, train_grpo.py, common.py
-tests/              offline unit tests (fake tokenizer + fake dataset loader)
-reports/            *_summary.json, audits and train summaries (tracked); *.jsonl per-example dumps (ignored)
-checkpoints/        adapters and merged weights (gitignored)
-```
-
-`data/raw/`, `data/processed/` and `checkpoints/` are intentionally gitignored, so the repo carries no datasets or
-model weights. You rebuild the data locally with `uv run python -m src.data.prepare_data` (see Phase 1). The
-checkpoints are produced by the training scripts.
-
-## Precision and MPS guardrails
-
-- **Device:** `resolve_device()` picks `mps`, then `cuda`, then `cpu`, so every CLI degrades gracefully off
-  Apple Silicon.
-- **Default dtype:** `torch.bfloat16 if torch.cuda.is_available() else torch.float32`, so local MPS runs in
-  FP32.
-- **fp16 is off by default.** `bf16` is set to `torch.cuda.is_available()`, which overrides TRL 1.x's "bf16 on
-  by default".
-- **OOM recovery:** `train_grpo.py --dtype {float32,float16,bfloat16}` changes the weight dtype only. AMP stays
-  off.
-- **MPS watermarks:** every entry point sets `PYTORCH_MPS_HIGH_WATERMARK_RATIO=0.0` and
-  `PYTORCH_MPS_LOW_WATERMARK_RATIO=0.0` *before* importing torch. It uses `setdefault`, so values you export
-  yourself win.
-- **Data loading:** `dataloader_num_workers=0` and `dataloader_pin_memory=False` are set for both trainers.
 
 ## Pipeline
 
@@ -189,64 +288,40 @@ uv run python -m src.evaluation.evaluate --name grpo --model Qwen/Qwen2.5-1.5B-I
     --adapter ./checkpoints/qwen-gsm8k-sft --adapter ./checkpoints/qwen-gsm8k-grpo
 ```
 
-## Results & Timing
+## Repository layout
 
-All evaluations run locally on **32 GB Apple Silicon (MPS, FP32 by default; note `dtype` in summaries if overridden)** using `Qwen/Qwen2.5-1.5B-Instruct` (`uv run python -m src.evaluation.evaluate`). Evaluation summaries are isolated by `--name` under `reports/<name>_summary.json`. Training summaries are written to `reports/sft_train_summary.json` and `reports/grpo_train_summary.json` (`train_sft.py` uses a fixed path that smoke/ablation runs can overwrite). Saved metric rates are fractions in `[0, 1]`; multiply by 100 for percentages.
-
-- **Baseline:** `Qwen/Qwen2.5-1.5B-Instruct` (greedy T=0 + 4 samples T=0.7) · `reports/baseline_summary.json`
-- **SFT:** LoRA `r=16, alpha=32` (2K GSM8K, 2 epochs; eval on test 1,319) · `reports/sft_summary.json` + `sft_train_summary.json`
-- **GRPO:** `beta=0.04`, `G=4`, `loss_type=dapo`, `epsilon=0.2`, `scale_rewards=group`, `lr=1e-6`, fresh LoRA `r=16` (300 steps) · `reports/grpo_summary.json` + `grpo_train_summary.json`
-
-### Accuracy & Format Compliance
-
-| Metric | JSON Key | Baseline | SFT | GRPO |
-| :--- | :--- | :---: | :---: | :---: |
-| Greedy EM (Flexible) | `greedy.greedy_em` | — | — | — |
-| Greedy EM (Strict XML) | `greedy.greedy_em_strict` | — | — | — |
-| Pass@1 (T=0.7, Flex) | `sampled.pass@1` | — | — | — |
-| Pass@4 (T=0.7, Flex) | `sampled.pass@4` | — | — | — |
-| Format Compliance | `greedy.format_compliance` | — | — | — |
-| Cond. Acc. / Valid | `greedy.conditional_accuracy` | — | — | — |
-| Valid Format, Wrong / All* | `greedy.format_valid_but_wrong_rate` | — | — | — |
-
-### Length, Truncation, Memory & Wall Time
-
-| Metric | Source / Key | Baseline | SFT | GRPO |
-| :--- | :--- | :---: | :---: | :---: |
-| Avg Tokens All | `greedy.mean_completion_length` | — | — | — |
-| Avg Tokens Correct (Flex)* | `greedy.mean_length_correct` | — | — | — |
-| Avg Tokens Incorrect (Flex)* | `greedy.mean_length_incorrect` | — | — | — |
-| Clipped Ratio (512 new tokens) | `greedy.clipped_ratio` | — | — | — |
-| End-of-Run MPS Mem (GB)* | `run.peak_memory_gb` / `peak_memory_gb` | — | — | — |
-| Eval Wall Time (incl. load)* | `run.wall_time_sec` | — | — | — |
-| Train Wall Time (`trainer.train()`) | `wall_time_sec` (`*_train_summary.json`) | N/A | — | — |
-
-*\*Footnotes: (1) `Valid Format, Wrong / All` uses all test questions as the denominator, not only format-valid ones. (2) `Avg Tokens Correct/Incorrect` use flexible correctness on greedy completions only. (3) MPS memory is a single end-of-run `driver_allocated_memory()` reading (not a true high-water mark). (4) Eval wall time includes model loading and adapter merging (greedy + 4x sampled over 1,319 test questions); train wall time covers `trainer.train()` only.*
-
-### Reproducing & Populating This Table
-
-See [Pipeline](#pipeline) for the smoke checks and gates to run before each full job.
-
-```bash
-# Phase 1: Data
-uv run python -m src.data.prepare_data
-
-# Phase 2: Baseline (test set)
-uv run python -m src.evaluation.evaluate --name baseline
-
-# Phase 3: LoRA SFT (audit -> train -> merge -> sanity check) + val gate (not a table row)
-uv run python -m src.training.train_sft --config configs/sft_config.yaml
-uv run python -m src.evaluation.evaluate --name sft_val --data data/processed/val.jsonl \
-    --adapter ./checkpoints/qwen-gsm8k-sft --no-sampling --min-format-compliance 0.9
-
-# Phase 4: GRPO
-uv run python -m src.training.train_grpo --config configs/grpo_config.yaml
-
-# Phase 5: Final test-set evals (these populate the tables)
-uv run python -m src.evaluation.evaluate --name sft --adapter ./checkpoints/qwen-gsm8k-sft
-uv run python -m src.evaluation.evaluate --name grpo --model ./checkpoints/qwen-gsm8k-sft-merged \
-    --adapter ./checkpoints/qwen-gsm8k-grpo
 ```
+configs/            model_config.yaml (shared LoRA block), sft_config.yaml, grpo_config.yaml
+data/raw/           raw GSM8K snapshot (gitignored)
+data/processed/     val / sft_train / grpo_train / test .jsonl + split_ledger.json (gitignored)
+src/utils/          runtime.py (MPS env, device + dtype resolution), io.py
+src/data/           prepare_data.py
+src/evaluation/     answer_extractor.py, metrics.py, generation.py, evaluate.py, compare.py
+src/rewards/        format_reward.py, accuracy_reward.py
+src/training/       train_sft.py, sft_audit.py, train_grpo.py, common.py
+tests/              offline unit tests (fake tokenizer + fake dataset loader)
+reports/            *_summary.json, audits and train summaries (tracked); *.jsonl per-example dumps (ignored)
+checkpoints/        adapters and merged weights (gitignored)
+```
+
+`data/raw/`, `data/processed/` and `checkpoints/` are intentionally gitignored, so the repo carries no datasets or
+model weights. You rebuild the data locally with `uv run python -m src.data.prepare_data` (see Phase 1). The
+checkpoints are produced by the training scripts.
+
+## Precision and MPS guardrails
+
+- **Device:** `resolve_device()` picks `mps`, then `cuda`, then `cpu`, so every CLI degrades gracefully off
+  Apple Silicon.
+- **Default dtype:** `torch.bfloat16 if torch.cuda.is_available() else torch.float32`, so local MPS runs in
+  FP32.
+- **fp16 is off by default.** `bf16` is set to `torch.cuda.is_available()`, which overrides TRL 1.x's "bf16 on
+  by default".
+- **OOM recovery:** `train_grpo.py --dtype {float32,float16,bfloat16}` changes the weight dtype only. AMP stays
+  off.
+- **MPS watermarks:** every entry point sets `PYTORCH_MPS_HIGH_WATERMARK_RATIO=0.0` and
+  `PYTORCH_MPS_LOW_WATERMARK_RATIO=0.0` *before* importing torch. It uses `setdefault`, so values you export
+  yourself win.
+- **Data loading:** `dataloader_num_workers=0` and `dataloader_pin_memory=False` are set for both trainers.
 
 ## Safe cleanup order
 
