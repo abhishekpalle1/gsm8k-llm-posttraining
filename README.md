@@ -10,36 +10,13 @@ baseline. The target hardware is a single **32 GB Apple Silicon Mac (MPS)**. The
 Transformers + TRL + PEFT. It deliberately does **not** use QLoRA, bitsandbytes, unsloth, vLLM, or multi-node
 RL orchestration.
 
-> **`docs/reference_spec.md` is a read-only, build-time snapshot** of the engineering plan this repo was
-> scaffolded from. It is not kept in sync with the code. Where the code intentionally differs (mostly because of
-> current TRL/Transformers APIs), see [Deviations from the reference spec](#deviations-from-the-reference-spec).
-
 | Checkpoint | Artifact |
 | :--- | :--- |
 | Base | `Qwen/Qwen2.5-1.5B-Instruct` (HF cache) |
 | SFT | LoRA adapter `./checkpoints/qwen-gsm8k-sft` (+ temporary merged copy `./checkpoints/qwen-gsm8k-sft-merged`) |
 | GRPO | LoRA adapter `./checkpoints/qwen-gsm8k-grpo`, trained on top of the merged SFT weights |
 
-## Setup
-
-This project uses [`uv`](https://docs.astral.sh/uv/) for environment and dependency management:
-
-- **Dependencies:** declared in `pyproject.toml`, with exact versions locked in `uv.lock`. `uv.lock` is tracked
-  in git, and there is no `requirements.txt`.
-- **Python:** `.python-version` pins Python 3.12 (`requires-python = ">=3.11,<3.14"`).
-
-```bash
-uv sync                              # create .venv and install the exact locked dependencies
-uv run pytest                        # unit tests
-uv run ruff check .                  # lint
-uv run python -m src.utils.runtime   # smoke check: device (mps/cuda/cpu), dtype, MPS env, library versions
-uv run wandb login                   # optional; then pass --report-to wandb to the training scripts
-```
-
-The unit tests run fast and offline. They mock Hugging Face Hub and model loading, and they don't need a GPU or
-MPS.
-
-## Results & Timing
+## Results
 
 All evaluations run locally on **32 GB Apple Silicon (MPS, FP32 by default; note `dtype` in summaries if overridden)** using `Qwen/Qwen2.5-1.5B-Instruct` (`uv run python -m src.evaluation.evaluate`). Evaluation summaries are isolated by `--name` under `reports/<name>_summary.json`. Training summaries are written to `reports/sft_train_summary.json` and `reports/grpo_train_summary.json` (`train_sft.py` uses a fixed path that smoke/ablation runs can overwrite). Saved metric rates are fractions in `[0, 1]`; multiply by 100 for percentages.
 
@@ -49,29 +26,29 @@ All evaluations run locally on **32 GB Apple Silicon (MPS, FP32 by default; note
 
 ### Accuracy & Format Compliance
 
-| Metric | JSON Key | Baseline | SFT | GRPO |
-| :--- | :--- | :---: | :---: | :---: |
-| Greedy EM (Flexible) | `greedy.greedy_em` | 66.6% | — | — |
-| Greedy EM (Strict XML) | `greedy.greedy_em_strict` | 58.6% | — | — |
-| Format Compliance | `greedy.format_compliance` | 87.5% | — | — |
-| Conditional Accuracy | `greedy.conditional_accuracy` | 67.0% | — | — |
-| Format Valid, Wrong / All* | `greedy.format_valid_but_wrong_rate` | 28.9% | — | — |
-| Pass@1 (T=0.7, Flex) | `sampled.pass@1` | 60.5% | — | — |
-| Pass@4 (T=0.7, Flex) | `sampled.pass@4` | 84.6% | — | — |
+| Metric | Baseline | SFT | GRPO |
+| :--- | :---: | :---: | :---: |
+| Greedy EM (Flexible) | 66.6% | — | — |
+| Greedy EM (Strict XML) | 58.6% | — | — |
+| Format Compliance | 87.5% | — | — |
+| Conditional Accuracy | 67.0% | — | — |
+| Format Valid, Wrong / All* | 28.9% | — | — |
+| Pass@1 (T=0.7, Flex) | 60.5% | — | — |
+| Pass@4 (T=0.7, Flex) | 84.6% | — | — |
 
 ### Length, Truncation, Memory & Wall Time
 
-| Metric | Source / Key | Baseline | SFT | GRPO |
-| :--- | :--- | :---: | :---: | :---: |
-| Avg Tokens All | `greedy.mean_completion_length` | `155.05` | — | — |
-| Avg Tokens Correct (Flex)* | `greedy.mean_length_correct` | `149.08` | — | — |
-| Avg Tokens Incorrect (Flex)* | `greedy.mean_length_incorrect` | `166.97` | — | — |
-| Clipped Ratio (512 new tokens) | `greedy.clipped_ratio` | `0.0045` (0.45%) | — | — |
-| End-of-Run MPS Mem (GB)* | `run.peak_memory_gb` / `peak_memory_gb` | `9.80` | — | — |
-| Eval Wall Time (incl. load)* | `run.wall_time_sec` | `12526.0` (3.48h) | — | — |
-| Train Wall Time (`trainer.train()`) | `wall_time_sec` (`*_train_summary.json`) | N/A | — | — |
+| Metric | Baseline | SFT | GRPO |
+| :--- | :---: | :---: | :---: |
+| Avg Tokens (All) | 155.0 | — | — |
+| Avg Tokens (Correct, Flex)* | 149.1 | — | — |
+| Avg Tokens (Incorrect, Flex)* | 167.0 | — | — |
+| Clipped Ratio (512 new tokens) | 0.5% | — | — |
+| End-of-Run MPS Memory (GB)* | 9.8 | — | — |
+| Eval Wall Time (h, incl. load)* | 3.5 | — | — |
+| Train Wall Time (h)* | N/A | — | — |
 
-*\*Footnotes: (1) `Format Valid, Wrong / All` uses all test questions as the denominator, not only format-valid ones. (2) `Avg Tokens Correct/Incorrect` use flexible correctness on greedy completions only. (3) MPS memory is a single end-of-run `driver_allocated_memory()` reading (not a true high-water mark). (4) Eval wall time includes model loading and adapter merging (greedy + 4x sampled over 1,319 test questions); train wall time covers `trainer.train()` only.*
+*\*Footnotes: (1) `Format Valid, Wrong / All` uses all test questions as the denominator, not only format-valid ones. (2) `Avg Tokens (Correct/Incorrect)` use flexible correctness on greedy completions only. (3) MPS memory is a single end-of-run `driver_allocated_memory()` reading (not a true high-water mark). (4) Eval wall time includes model loading and adapter merging (greedy + 4x sampled over 1,319 test questions); train wall time covers `trainer.train()` only.*
 
 ### Metric Definitions
 
@@ -79,50 +56,50 @@ All evaluations run locally on **32 GB Apple Silicon (MPS, FP32 by default; note
    * **What it measures:** Out of all 1,319 test questions, what percentage of the model's single deterministic (greedy, T=0.0) answers match the ground truth when using a flexible fallback extractor (credits the right math answer even if the surrounding XML formatting isn't textbook)?
    * **Formula:**
      $$\text{Greedy EM (Flexible)} = \frac{\text{Right Answer (Any Format)}}{\text{Total Test Questions (1,319)}}$$
-   * **In your baseline (1,319 rows):** **66.64%**.
+   * **Baseline (1,319 questions):** **66.6%**.
      *This tells you: "Ignoring strict formatting rules, the model gets the right math answer on ~66.6% of problems on its first greedy shot."*
 
 2. **Greedy EM (Strict XML) (`greedy.greedy_em_strict`)**
    * **What it measures:** Out of all 1,319 test questions, what percentage of the model's greedy (T=0.0) answers both followed the exact required XML format and gave the right math answer?
    * **Formula:**
      $$\text{Greedy EM (Strict XML)} = \frac{\text{Valid Format AND Right Answer}}{\text{Total Test Questions (1,319)}}$$
-   * **In your baseline (1,319 rows):** **58.61%**.
+   * **Baseline (1,319 questions):** **58.6%**.
      *This tells you: "The ~8-point drop from Greedy EM (Flexible) shows some completions got the right math answer without strictly adhering to your required schema."*
 
 3. **Format Compliance (`greedy.format_compliance`)**
    * **What it measures:** Out of all 1,319 test questions, what percentage of the model's greedy completions successfully followed the required XML output structure—regardless of whether the math answer was right or wrong?
    * **Formula:**
      $$\text{Format Compliance} = \frac{\text{All Valid Format Responses}}{\text{Total Test Questions (1,319)}}$$
-   * **In your baseline (1,319 rows):** **87.49%**.
+   * **Baseline (1,319 questions):** **87.5%**.
      *This tells you: "About 87.5% of the model's deterministic outputs followed the required schema."*
 
 4. **Conditional Accuracy (`greedy.conditional_accuracy`)**
    * **What it measures:** Out of **only the responses that followed the valid XML format**, what percentage got the math answer right?
    * **Formula:**
      $$\text{Conditional Accuracy} = \frac{\text{Valid Format AND Right Answer}}{\text{All Valid Format Responses}} = \frac{\text{Greedy EM (Strict XML)}}{\text{Format Compliance}}$$
-   * **In your baseline (1,319 rows):** `58.61% / 87.49%` = **66.98%**.
+   * **Baseline (1,319 questions):** 58.6% / 87.5% = **67.0%**.
      *This tells you: "When the model obeys the schema, it gets the right answer ~67% of the time."*
 
 5. **Format Valid, Wrong / All (`greedy.format_valid_but_wrong_rate`)**
    * **What it measures:** Out of **all 1,319 test questions**, what percentage followed the valid XML format perfectly, *yet still gave the wrong math answer*?
    * **Formula:**
      $$\text{Format Valid, Wrong / All} = \frac{\text{Valid Format AND Wrong Answer}}{\text{Total Test Questions (1,319)}} = \text{Format Compliance} - \text{Greedy EM (Strict XML)}$$
-   * **In your baseline (1,319 rows):** `87.49% - 58.61%` = **28.89%** (subtracting the rounded figures gives 28.88%).
+   * **Baseline (1,319 questions):** 87.5% − 58.6% = **28.9%**.
      *This tells you: "Almost 29% of all test problems are pure reasoning errors—formatting wasn't the problem."*
 
 6. **Pass@1 (T=0.7, Flex) (`sampled.pass@1`)**
    * **What it measures:** When sampling 4 candidate completions per prompt at temperature `0.7`, the unbiased estimated probability that a single sampled completion gets the right answer (flexible parse).
    * **Formula:**
      $$\text{Pass@1} = \mathbb{E}\left[1 - \frac{\binom{n - c}{1}}{\binom{n}{1}}\right] = \frac{c}{n} \quad (n = 4)$$
-   * **In your baseline (1,319 rows):** **60.48%**.
-     *This tells you: "A single stochastic sample at T=0.7 is slightly less accurate than greedy decoding (`66.64%`)."*
+   * **Baseline (1,319 questions):** **60.5%**.
+     *This tells you: "A single stochastic sample at T=0.7 is slightly less accurate than greedy decoding (66.6%)."*
 
 7. **Pass@4 (T=0.7, Flex) (`sampled.pass@4`)**
    * **What it measures:** When sampling 4 candidate completions per prompt at temperature `0.7`, the percentage of test questions where **at least one** of the 4 samples gets the right answer (flexible parse).
    * **Formula:**
      $$\text{Pass@4} = \mathbb{E}\left[1 - \frac{\binom{n - c}{4}}{\binom{n}{4}}\right] \quad (n = 4)$$
-   * **In your baseline (1,319 rows):** **84.61%**.
-     *This tells you: "The jump from `60.48%` (`pass@1`) to `84.61%` (`pass@4`) confirms the base model already has the latent reasoning capacity that GRPO can amplify."*
+   * **Baseline (1,319 questions):** **84.6%**.
+     *This tells you: "The jump from 60.5% (Pass@1) to 84.6% (Pass@4) confirms the base model already has the latent reasoning capacity that GRPO can amplify."*
 
 ### Metric Behavior Examples (GSM8K Gold = 42)
 
@@ -172,6 +149,25 @@ uv run python -m src.evaluation.evaluate --name sft --adapter ./checkpoints/qwen
 uv run python -m src.evaluation.evaluate --name grpo --model ./checkpoints/qwen-gsm8k-sft-merged \
     --adapter ./checkpoints/qwen-gsm8k-grpo
 ```
+
+## Setup
+
+This project uses [`uv`](https://docs.astral.sh/uv/) for environment and dependency management:
+
+- **Dependencies:** declared in `pyproject.toml`, with exact versions locked in `uv.lock`. `uv.lock` is tracked
+  in git, and there is no `requirements.txt`.
+- **Python:** `.python-version` pins Python 3.12 (`requires-python = ">=3.11,<3.14"`).
+
+```bash
+uv sync                              # create .venv and install the exact locked dependencies
+uv run pytest                        # unit tests
+uv run ruff check .                  # lint
+uv run python -m src.utils.runtime   # smoke check: device (mps/cuda/cpu), dtype, MPS env, library versions
+uv run wandb login                   # optional; then pass --report-to wandb to the training scripts
+```
+
+The unit tests run fast and offline. They mock Hugging Face Hub and model loading, and they don't need a GPU or
+MPS.
 
 ## Pipeline
 
