@@ -28,27 +28,40 @@ All evaluations run locally on **32 GB Apple Silicon (MPS, FP32 by default; note
 
 | Metric | Baseline | SFT | GRPO |
 | :--- | :---: | :---: | :---: |
-| Greedy Exact Match (Flexible) | 66.6% | — | — |
-| Greedy Exact Match (Strict XML) | 58.6% | — | — |
-| Format Compliance | 87.5% | — | — |
-| Conditional Accuracy | 67.0% | — | — |
-| Format-Valid but Wrong* | 28.9% | — | — |
-| Pass@1 (T=0.7, Flex) | 60.5% | — | — |
-| Pass@4 (T=0.7, Flex) | 84.6% | — | — |
+| Greedy Exact Match (Flexible) | 66.6% | 58.8% | 58.6% |
+| Greedy Exact Match (Strict XML) | 58.6% | 58.8% | 58.6% |
+| Format Compliance | 87.5% | 99.8% | 99.8% |
+| Conditional Accuracy | 67.0% | 59.0% | 58.7% |
+| Format-Valid but Wrong* | 28.9% | 40.9% | 41.2% |
+| Pass@1 (T=0.7, Flex) | 60.5% | 50.9% | 50.9% |
+| Pass@4 (T=0.7, Flex) | 84.6% | 77.6% | 77.0% |
 
 ### Length, Truncation, Memory & Wall Time
 
 | Metric | Baseline | SFT | GRPO |
 | :--- | :---: | :---: | :---: |
-| Avg Tokens (All) | 155.0 | — | — |
-| Avg Tokens (Correct, Flex)* | 149.1 | — | — |
-| Avg Tokens (Incorrect, Flex)* | 167.0 | — | — |
-| Clipped Ratio (512 new tokens) | 0.5% | — | — |
-| End-of-Run MPS Memory (GB)* | 9.8 | — | — |
-| Eval Wall Time (h, incl. load)* | 3.5 | — | — |
+| Avg Tokens (All) | 155.0 | 99.5 | 100.0 |
+| Avg Tokens (Correct, Flex)* | 149.1 | 89.6 | 90.1 |
+| Avg Tokens (Incorrect, Flex)* | 167.0 | 113.8 | 114.0 |
+| Clipped Ratio (512 new tokens) | 0.5% | 0.2% | 0.2% |
+| End-of-Run MPS Memory (GB)* | 9.8 | 9.8 | 9.8 |
+| Eval Wall Time (min, incl. load)* | 208.8 | 143.7 | 150.2 |
 | Train Wall Time (h)* | N/A | — | — |
 
 *\*Footnotes: (1) `Format-Valid but Wrong` uses all test prompts as the denominator, not only format-valid ones. (2) `Avg Tokens (Correct/Incorrect)` use flexible correctness on greedy completions only. (3) MPS memory is a single end-of-run `driver_allocated_memory()` reading (not a true high-water mark). (4) Eval wall time includes model loading and adapter merging (greedy + 4x sampled over 1,319 test questions); train wall time covers `trainer.train()` only.*
+
+### Takeaway (SFT vs GRPO)
+
+- **SFT and GRPO locked in XML formatting and shortened outputs:** both hold Format Compliance at 99.8% and cut the average completion from ~155 to ~100 tokens, while Greedy Exact Match (Strict XML) stays flat at ~58.6%.
+- **GRPO was a near-no-op over SFT.** Per-question greedy diffing (`reports/sft_vs_grpo_changes.jsonl`, 1,319 prompts):
+
+| SFT → GRPO | Prompts |
+| :--- | :---: |
+| Both correct | 768 |
+| Both wrong | 538 |
+| SFT failure → GRPO success | 5 |
+| SFT success → GRPO regression | 8 |
+| **Net change** | **−3** |
 
 ### Evaluation Protocol (1 Greedy + 4 Sampled)
 
@@ -56,6 +69,13 @@ For each of the 1,319 GSM8K test prompts, the evaluator runs 5 generations in to
 
 - **1 Greedy Pass (`T=0.0`):** Deterministic decoding that always picks the highest-probability next token at each step. Used for the headline, reproducible metrics (Greedy Exact Match and greedy format compliance).
 - **4 Sampled Rollouts (`T=0.7`):** Stochastic decoding with moderate randomness that produces 4 independent reasoning paths per prompt. Used to measure output consistency/variance, upper-bound reasoning (Pass@k), and format fragility under sampling (e.g., baseline format compliance drops from 87.5% greedy to 66.8% sampled).
+
+Under strict (format-required) scoring, sampled results improved after training even though flexible Pass@k fell:
+
+| Strict sampled metric | Base | SFT | GRPO |
+| :--- | :---: | :---: | :---: |
+| Pass@1 (`sampled.pass@1_strict`) | 41.9% | 50.9% | 50.9% |
+| Pass@4 (`sampled.pass@4_strict`) | 75.4% | 77.6% | 76.9% |
 
 `--no-sampling` skips the 4 sampled rollouts and runs only the 1× greedy pass. It is used for quick validation gates such as `sft_val`.
 
