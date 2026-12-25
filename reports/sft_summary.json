@@ -1,0 +1,39 @@
+{
+  "greedy": {
+    "num_examples": 1319,
+    "greedy_em": 0.5883244882486732,
+    "greedy_em_strict": 0.5883244882486732,
+    "format_compliance": 0.9977255496588324,
+    "conditional_accuracy": 0.5896656534954408,
+    "format_valid_but_wrong_rate": 0.4094010614101592,
+    "mean_completion_length": 99.54435178165276,
+    "mean_length_correct": 89.55798969072166,
+    "mean_length_incorrect": 113.8158379373849,
+    "clipped_ratio": 0.002274450341167551
+  },
+  "sampled": {
+    "samples_per_example": 4,
+    "pass@1": 0.5092873388931008,
+    "pass@4": 0.775587566338135,
+    "pass@1_strict": 0.5090978013646702,
+    "pass@4_strict": 0.775587566338135,
+    "sampled_format_compliance": 0.9988627748294162,
+    "sampled_mean_completion_length": 101.20147839272175,
+    "sampled_clipped_ratio": 0.0005686125852918878
+  },
+  "run": {
+    "name": "sft",
+    "model": "Qwen/Qwen2.5-1.5B-Instruct",
+    "adapters": [
+      "./checkpoints/qwen-gsm8k-sft"
+    ],
+    "data": "data/processed/test.jsonl",
+    "num_examples": 1319,
+    "device": "mps",
+    "dtype": "torch.float32",
+    "max_new_tokens": 512,
+    "sample_temperature": 0.7,
+    "wall_time_sec": 8624.2,
+    "peak_memory_gb": 9.79337216
+  }
+}

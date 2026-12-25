@@ -1,0 +1,29 @@
+{
+  "greedy": {
+    "num_examples": 300,
+    "greedy_em": 0.75,
+    "greedy_em_strict": 0.75,
+    "format_compliance": 1.0,
+    "conditional_accuracy": 0.75,
+    "format_valid_but_wrong_rate": 0.25,
+    "mean_completion_length": 94.58666666666667,
+    "mean_length_correct": 90.61777777777777,
+    "mean_length_incorrect": 106.49333333333334,
+    "clipped_ratio": 0.0
+  },
+  "run": {
+    "name": "sft_val",
+    "model": "Qwen/Qwen2.5-1.5B-Instruct",
+    "adapters": [
+      "./checkpoints/qwen-gsm8k-sft"
+    ],
+    "data": "data/processed/val.jsonl",
+    "num_examples": 300,
+    "device": "mps",
+    "dtype": "torch.float32",
+    "max_new_tokens": 512,
+    "sample_temperature": 0.7,
+    "wall_time_sec": 413.6,
+    "peak_memory_gb": 7.551516672
+  }
+}
