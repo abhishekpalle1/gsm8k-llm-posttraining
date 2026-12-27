@@ -46,6 +46,24 @@ def test_accuracy_reward(completion, gold, expected):
     assert accuracy_reward([completion], gold_answer=[gold]) == [expected]
 
 
+@pytest.mark.parametrize(
+    ("completion", "gold", "expected"),
+    [
+        (VALID, "42", 1.0),
+        (_chat(VALID), "42", 1.0),
+        ("<think>6 * 6 = 36</think><answer>36</answer>", "42", 0.0),
+        (VALID + " Hope this helps!", "42", 0.0),
+        ("<think>a</think><think>b</think><answer>42</answer>", "42", 0.0),
+        ("Preamble. " + VALID, "42", 0.0),
+        (_chat(VALID + " Hope this helps!"), "42", 0.0),
+        ("<think>a</think><answer>36</answer> trailing prose", "42", 0.0),
+        ("<think>a</think><think>b</think><answer>36</answer>", "42", 0.0),
+    ],
+)
+def test_accuracy_reward_requires_valid_format(completion, gold, expected):
+    assert accuracy_reward([completion], gold_answer=[gold]) == [expected]
+
+
 def test_accuracy_reward_accepts_trl_kwargs():
     rewards = accuracy_reward(
         [_chat(VALID), _chat("<think>x</think><answer>7</answer>")],

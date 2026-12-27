@@ -52,7 +52,7 @@ All evaluations run locally on **32 GB Apple Silicon (MPS, FP32 by default; note
 
 ### Takeaway (SFT vs GRPO)
 
-- **SFT and GRPO locked in XML formatting and shortened outputs:** both hold Format Compliance at 99.8% and cut the average completion from ~155 to ~100 tokens, while Greedy Exact Match (Strict XML) stays flat at ~58.6%.
+- **Format improved, Greedy Exact Match stayed flat:** SFT and GRPO pushed Format Compliance from 87.5% to 99.8%, but Greedy Exact Match (Strict XML) barely moved (58.6% → 58.8% → 58.6%) and flexible Greedy Exact Match regressed from 66.6% to 58.6%.
 - **GRPO was a near-no-op over SFT.** Per-question greedy diffing (`reports/sft_vs_grpo_changes.jsonl`, 1,319 prompts):
 
 | SFT → GRPO | Prompts |
@@ -62,6 +62,11 @@ All evaluations run locally on **32 GB Apple Silicon (MPS, FP32 by default; note
 | SFT failure → GRPO success | 5 |
 | SFT success → GRPO regression | 8 |
 | **Net change** | **−3** |
+
+- **Likely causes (to be tested, not yet proven):**
+  1. **The "terse data trap" in SFT:** `sft_train.jsonl` uses concise human-written GSM8K rationales (~273 characters on average) that pulled the SFT model's test outputs down to 99.5 tokens, versus `Qwen/Qwen2.5-1.5B-Instruct`'s natural 155.0-token Chain-of-Thought. Cross-entropy loss locked in the XML tags (Format Compliance `87.5% → 99.8%`), but pushed the 1.5B model into an off-policy, compressed style. That coincided with lower Conditional Accuracy (`67.0% → 59.0%`) and flexible Pass@4 (`84.6% → 77.6%`)—canceling out the formatting gain and narrowing the rollout diversity GRPO could exploit.
+  2. **Conservative GRPO step size:** `lr=1e-6` over 300 steps on top of the merged SFT weights left the policy close to SFT.
+- **Next experiments:** With format-gated accuracy rewards active going forward, compare **(1) RFT → GRPO** (preserving the base model's natural reasoning length before RL) against **(2) GRPO directly on the base model** (`Qwen/Qwen2.5-1.5B-Instruct`), keeping the Run 1 tables intact as the baseline ablation.
 
 ### Evaluation Protocol (1 Greedy + 4 Sampled)
 
@@ -283,7 +288,14 @@ uv run python -m src.training.train_grpo --reference-free --output-dir ./checkpo
 - **Policy:** `./checkpoints/qwen-gsm8k-sft-merged` plus a fresh LoRA adapter with the same settings as SFT.
 - **Rewards:**
   - `format_reward`: +0.2 for a valid, non-empty `<think>…</think><answer>…</answer>`.
-  - `accuracy_reward`: +1.0 via `math_verify`, with a `|pred − gold| < 1e-5` fallback.
+  - `accuracy_reward`: +1.0 via `math_verify`, with a `|pred − gold| < 1e-5` fallback (only when XML format is valid; returns `0.0` otherwise).
+
+  | Outcome | `format_reward` | `accuracy_reward` | Total |
+  | :--- | :---: | :---: | :---: |
+  | Valid XML + right answer | `+0.2` | `+1.0` | **`1.2`** |
+  | Valid XML + wrong answer | `+0.2` | `0.0` | **`0.2`** |
+  | Invalid XML (right or wrong) | `0.0` | `0.0` | **`0.0`** |
+
 - **GRPOConfig:** `learning_rate=1e-6`, batch 1 × grad-accum 4, `num_generations=4`,
   `max_completion_length=512`, `beta=0.04`, `logging_steps=10`, `save_steps=50`, `scale_rewards="group"`,
   `loss_type="dapo"`, `epsilon=0.2`,
