@@ -1,0 +1,9 @@
+{
+  "num_examples": 10,
+  "adapter_format_compliance": 0.9,
+  "merged_format_compliance": 0.9,
+  "adapter_correct": 8,
+  "merged_correct": 8,
+  "mismatches": [],
+  "passed": true
+}

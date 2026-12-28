@@ -1,0 +1,39 @@
+{
+  "counts": {
+    "num_prompts": 2000,
+    "prompts_with_winner": 1703,
+    "rows_written": 1703,
+    "total_samples": 8000,
+    "valid_format_samples": 5633,
+    "strict_correct_samples": 4047,
+    "clipped_samples": 25
+  },
+  "rates": {
+    "coverage_strict_pass_at_k": 0.8515,
+    "sample_format_rate": 0.704125,
+    "sample_strict_accuracy": 0.505875
+  },
+  "lengths_tokens": {
+    "mean_winner_tokens": 145.91,
+    "mean_sample_tokens": 154.16,
+    "mean_reference_target_tokens": 99.52,
+    "baseline_greedy_mean_completion_length": 155.04927975739196
+  },
+  "run": {
+    "model": "Qwen/Qwen2.5-1.5B-Instruct",
+    "data": "data/processed/sft_train.jsonl",
+    "output": "data/processed/rft_train.jsonl",
+    "system_prompt": "Solve the math problem step by step. Put your reasoning inside <think></think> tags and only the final numeric answer inside <answer></answer> tags.",
+    "num_samples": 4,
+    "temperature": 0.7,
+    "max_new_tokens": 512,
+    "max_per_prompt": 1,
+    "selection": "first distinct strict winners in generation order (i.i.d. samples, seeded)",
+    "seed": 42,
+    "limit": null,
+    "device": "mps",
+    "dtype": "torch.float32",
+    "wall_time_sec": 16526.7,
+    "peak_memory_gb": 8.627355648
+  }
+}
