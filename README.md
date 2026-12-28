@@ -1,9 +1,19 @@
 # gsm8k-llm-posttraining
 
-This project post-trains `Qwen/Qwen2.5-1.5B-Instruct` on GSM8K in two stages:
+This project post-trains `Qwen/Qwen2.5-1.5B-Instruct` on GSM8K using four building blocks:
 
-1. **SFT** with standard LoRA (teacher forcing on cleaned worked solutions).
-2. **GRPO** with deterministic math rewards (on-policy rollouts graded by Python verifiers).
+- **Baseline:** the unmodified `Qwen/Qwen2.5-1.5B-Instruct` model, evaluated as-is.
+- **SFT (Supervised Fine-Tuning):** standard LoRA with teacher forcing on cleaned, human-written GSM8K worked solutions.
+- **RFT (Rejection-sampling Fine-Tuning):** standard LoRA with teacher forcing on the base model's own sampled
+  solutions, keeping only those with valid XML and a correct answer.
+- **GRPO (Group Relative Policy Optimization):** reinforcement learning with deterministic math rewards (on-policy
+  rollouts graded by Python verifiers).
+
+It compares three iterations:
+
+1. **Baseline → SFT → GRPO** (completed): GRPO on top of the merged SFT weights.
+2. **Baseline → RFT → GRPO** (RFT complete; GRPO in progress): GRPO on top of the merged RFT weights.
+3. **Baseline → GRPO** (planned): GRPO directly on the base model, with no supervised warm-start.
 
 The project measures whether each stage improves format compliance and math accuracy against an unmodified
 baseline. The target hardware is a single **32 GB Apple Silicon Mac (MPS)**. The stack is plain PyTorch +
@@ -12,19 +22,26 @@ RL orchestration.
 
 | Checkpoint | Artifact |
 | :--- | :--- |
-| Base | `Qwen/Qwen2.5-1.5B-Instruct` (HF cache) |
+| Baseline | `Qwen/Qwen2.5-1.5B-Instruct` (HF cache) |
 | SFT | LoRA adapter `./checkpoints/qwen-gsm8k-sft` (+ temporary merged copy `./checkpoints/qwen-gsm8k-sft-merged`) |
 | GRPO | LoRA adapter `./checkpoints/qwen-gsm8k-grpo`, trained on top of the merged SFT weights |
+| RFT | LoRA adapter `./checkpoints/qwen-gsm8k-rft` (+ merged `./checkpoints/qwen-gsm8k-rft-merged`), trained on 1,703 rejection-sampled long-trace examples (mean ~146 tokens) |
+| RFT-GRPO (in progress) | LoRA adapter `./checkpoints/qwen-gsm8k-rft-grpo`, trained on top of `./checkpoints/qwen-gsm8k-rft-merged` |
+| Baseline-GRPO (planned) | Not yet trained (GRPO with a fresh LoRA directly on `Qwen/Qwen2.5-1.5B-Instruct`) |
 
 ## Results
 
-All evaluations run locally on **32 GB Apple Silicon (MPS, FP32 by default; note `dtype` in summaries if overridden)** using `Qwen/Qwen2.5-1.5B-Instruct` (`uv run python -m src.evaluation.evaluate`). Evaluation summaries are isolated by `--name` under `reports/<name>_summary.json`. Training summaries are written to `reports/sft_train_summary.json` and `reports/grpo_train_summary.json` (`train_sft.py` uses a fixed path that smoke/ablation runs can overwrite). Saved metric rates are fractions in `[0, 1]`; multiply by 100 for percentages.
+All evaluations run locally on **32 GB Apple Silicon (MPS, FP32 by default; note `dtype` in summaries if overridden)** using `Qwen/Qwen2.5-1.5B-Instruct` (`uv run python -m src.evaluation.evaluate`). Evaluation summaries are isolated by `--name` under `reports/<name>_summary.json`. Training summaries are written to `reports/sft_train_summary.json` and `reports/grpo_train_summary.json` (`train_sft.py` uses a fixed path that RFT, smoke and ablation runs can overwrite; see the report-overwrite caveat under Iteration 2). Saved metric rates are fractions in `[0, 1]`; multiply by 100 for percentages.
+
+Results are organized into three iterations that share the same baseline, evaluation protocol, and metric definitions.
+
+### Iteration 1: Baseline → SFT → GRPO (Completed)
 
 - **Baseline:** `Qwen/Qwen2.5-1.5B-Instruct` (greedy T=0 + 4 samples T=0.7) · `reports/baseline_summary.json`
 - **SFT:** LoRA `r=16, alpha=32` (2K GSM8K, 2 epochs; eval on test 1,319) · `reports/sft_summary.json` + `sft_train_summary.json`
-- **GRPO:** `beta=0.04`, `G=4`, `loss_type=dapo`, `epsilon=0.2`, `scale_rewards=group`, `lr=1e-6`, fresh LoRA `r=16` (300 steps) · `reports/grpo_summary.json` + `grpo_train_summary.json`
+- **GRPO:** `beta=0.04`, `G=4`, `loss_type=dapo`, `epsilon=0.2`, `scale_rewards=group`, `lr=1e-6`, fresh LoRA `r=16` (300 steps), trained before the accuracy reward was format-gated · `reports/grpo_summary.json` + `grpo_train_summary.json`
 
-### Accuracy & Format Compliance
+#### Accuracy & Format Compliance
 
 | Metric | Baseline | SFT | GRPO |
 | :--- | :---: | :---: | :---: |
@@ -36,7 +53,9 @@ All evaluations run locally on **32 GB Apple Silicon (MPS, FP32 by default; note
 | Pass@1 (T=0.7, Flex) | 60.5% | 50.9% | 50.9% |
 | Pass@4 (T=0.7, Flex) | 84.6% | 77.6% | 77.0% |
 
-### Length, Truncation, Memory & Wall Time
+Strict sampled companions (Baseline → SFT → GRPO): `pass@1_strict` 41.9% → 50.9% → 50.9%, `pass@4_strict` 75.4% → 77.6% → 76.9%. Under strict (format-required) scoring, sampled results improved even though flexible Pass@k fell.
+
+#### Length, Truncation, Memory & Wall Time
 
 | Metric | Baseline | SFT | GRPO |
 | :--- | :---: | :---: | :---: |
@@ -46,11 +65,11 @@ All evaluations run locally on **32 GB Apple Silicon (MPS, FP32 by default; note
 | Clipped Ratio (512 new tokens) | 0.5% | 0.2% | 0.2% |
 | End-of-Run MPS Memory (GB)* | 9.8 | 9.8 | 9.8 |
 | Eval Wall Time (min, incl. load)* | 208.8 | 143.7 | 150.2 |
-| Train Wall Time (h)* | N/A | — | — |
+| Train Wall Time (h)* | N/A | 1.60 | 1.28 |
 
 *\*Footnotes: (1) `Format-Valid but Wrong` uses all test prompts as the denominator, not only format-valid ones. (2) `Avg Tokens (Correct/Incorrect)` use flexible correctness on greedy completions only. (3) MPS memory is a single end-of-run `driver_allocated_memory()` reading (not a true high-water mark). (4) Eval wall time includes model loading and adapter merging (greedy + 4x sampled over 1,319 test questions); train wall time covers `trainer.train()` only.*
 
-### Takeaway (SFT vs GRPO)
+#### Takeaway (SFT vs GRPO)
 
 - **Format improved, Greedy Exact Match stayed flat:** SFT and GRPO pushed Format Compliance from 87.5% to 99.8%, but Greedy Exact Match (Strict XML) barely moved (58.6% → 58.8% → 58.6%) and flexible Greedy Exact Match regressed from 66.6% to 58.6%.
 - **GRPO was a near-no-op over SFT.** Per-question greedy diffing (`reports/sft_vs_grpo_changes.jsonl`, 1,319 prompts):
@@ -66,7 +85,56 @@ All evaluations run locally on **32 GB Apple Silicon (MPS, FP32 by default; note
 - **Likely causes (to be tested, not yet proven):**
   1. **The "terse data trap" in SFT:** `sft_train.jsonl` uses concise human-written GSM8K rationales (~273 characters on average) that pulled the SFT model's test outputs down to 99.5 tokens, versus `Qwen/Qwen2.5-1.5B-Instruct`'s natural 155.0-token Chain-of-Thought. Cross-entropy loss locked in the XML tags (Format Compliance `87.5% → 99.8%`), but pushed the 1.5B model into an off-policy, compressed style. That coincided with lower Conditional Accuracy (`67.0% → 59.0%`) and flexible Pass@4 (`84.6% → 77.6%`)—canceling out the formatting gain and narrowing the rollout diversity GRPO could exploit.
   2. **Conservative GRPO step size:** `lr=1e-6` over 300 steps on top of the merged SFT weights left the policy close to SFT.
-- **Next experiments:** With format-gated accuracy rewards active going forward, compare **(1) RFT → GRPO** (preserving the base model's natural reasoning length before RL) against **(2) GRPO directly on the base model** (`Qwen/Qwen2.5-1.5B-Instruct`), keeping the Run 1 tables intact as the baseline ablation.
+- **Next experiments:** With format-gated accuracy rewards active going forward, compare **(1) RFT → GRPO** (Iteration 2; preserving the base model's natural reasoning length before RL) against **(2) GRPO directly on the base model** (Iteration 3; `Qwen/Qwen2.5-1.5B-Instruct`), keeping the Iteration 1 tables intact as the baseline ablation.
+
+### Iteration 2: Baseline → RFT → GRPO (RFT Complete; GRPO In Progress)
+
+- **Baseline:** shared with Iteration 1 · `reports/baseline_summary.json`
+- **RFT (Rejection-sampling Fine-Tuning):** `src/data/build_rft_data.py` sampled 4 completions per `sft_train.jsonl` prompt from `Qwen/Qwen2.5-1.5B-Instruct` at T=0.7 and kept the first strict winner (valid XML + correct answer). That yielded winners for 1,703 of 2,000 prompts, averaging ~146 tokens (`reports/rft_data_summary.json`). These rows trained a LoRA adapter with the same SFT config (`r=16, alpha=32`, 2 epochs; eval on test 1,319) · `reports/rft_summary.json` + `rft_train_summary.json` + `rft_label_audit.json` + `rft_merge_sanity.json`
+- **RFT-GRPO (pending):** same GRPO hyperparameters as Iteration 1 but with the format-gated accuracy reward, using a fresh LoRA on top of `./checkpoints/qwen-gsm8k-rft-merged` · `reports/rft_grpo_summary.json` + `rft_grpo_train_summary.json`
+
+> **Report-overwrite caveat:** `train_sft.py` writes to fixed paths (`reports/sft_label_audit.json`, `reports/sft_train_summary.json`, `reports/sft_merge_sanity.json`), so the RFT run overwrote the Iteration 1 SFT reports. After an RFT run, copy each one to its `rft_*` name, then restore the SFT training summary from `HEAD`:
+>
+> ```bash
+> cp reports/sft_train_summary.json reports/rft_train_summary.json
+> cp reports/sft_label_audit.json reports/rft_label_audit.json
+> cp reports/sft_merge_sanity.json reports/rft_merge_sanity.json
+> git checkout HEAD -- reports/sft_train_summary.json
+> ```
+>
+> Similarly, `train_grpo.py --output-dir ./checkpoints/qwen-gsm8k-rft-grpo` writes `reports/qwen-gsm8k-rft-grpo_train_summary.json`; rename it to `reports/rft_grpo_train_summary.json`.
+
+#### Accuracy & Format Compliance
+
+| Metric | Baseline | RFT | RFT-GRPO |
+| :--- | :---: | :---: | :---: |
+| Greedy Exact Match (Flexible) | 66.6% | 68.2% | TBD |
+| Greedy Exact Match (Strict XML) | 58.6% | 68.2% | TBD |
+| Format Compliance | 87.5% | 99.4% | TBD |
+| Conditional Accuracy | 67.0% | 68.6% | TBD |
+| Format-Valid but Wrong* | 28.9% | 31.2% | TBD |
+| Pass@1 (T=0.7, Flex) | 60.5% | 67.3% | TBD |
+| Pass@4 (T=0.7, Flex) | 84.6% | 85.7% | TBD |
+
+RFT's flexible and strict Greedy Exact Match both round to 68.2% (`0.6823` vs `0.6816`, a one-prompt difference). Strict sampled companions (Baseline → RFT): `pass@1_strict` 41.9% → 67.1%, `pass@4_strict` 75.4% → 85.6%, `sampled_format_compliance` 66.8% → 99.1%.
+
+#### Length, Truncation, Memory & Wall Time
+
+| Metric | Baseline | RFT | RFT-GRPO |
+| :--- | :---: | :---: | :---: |
+| Avg Tokens (All) | 155.0 | 156.0 | TBD |
+| Avg Tokens (Correct, Flex)* | 149.1 | 148.8 | TBD |
+| Avg Tokens (Incorrect, Flex)* | 167.0 | 171.7 | TBD |
+| Clipped Ratio (512 new tokens) | 0.5% | 0.6% | TBD |
+| End-of-Run MPS Memory (GB)* | 9.8 | 9.8 | TBD |
+| Eval Wall Time (min, incl. load)* | 208.8 | 215.4 | TBD |
+| Train Wall Time (h)* | N/A | 1.66 | TBD |
+
+*\*Footnotes (1)–(4) from Iteration 1 apply. RFT training: 5,991.9 s, 2 epochs / 214 steps, final `train_loss` 0.1609, `mean_token_accuracy` 0.9521.*
+
+### Iteration 3: Baseline → GRPO (Planned)
+
+GRPO with a fresh LoRA directly on `Qwen/Qwen2.5-1.5B-Instruct` (no supervised warm-start), using the same GRPO hyperparameters and format-gated rewards as Iteration 2. Not yet run; no results.
 
 ### Evaluation Protocol (1 Greedy + 4 Sampled)
 
@@ -74,13 +142,6 @@ For each of the 1,319 GSM8K test prompts, the evaluator runs 5 generations in to
 
 - **1 Greedy Pass (`T=0.0`):** Deterministic decoding that always picks the highest-probability next token at each step. Used for the headline, reproducible metrics (Greedy Exact Match and greedy format compliance).
 - **4 Sampled Rollouts (`T=0.7`):** Stochastic decoding with moderate randomness that produces 4 independent reasoning paths per prompt. Used to measure output consistency/variance, upper-bound reasoning (Pass@k), and format fragility under sampling (e.g., baseline format compliance drops from 87.5% greedy to 66.8% sampled).
-
-Under strict (format-required) scoring, sampled results improved after training even though flexible Pass@k fell:
-
-| Strict sampled metric | Base | SFT | GRPO |
-| :--- | :---: | :---: | :---: |
-| Pass@1 (`sampled.pass@1_strict`) | 41.9% | 50.9% | 50.9% |
-| Pass@4 (`sampled.pass@4_strict`) | 75.4% | 77.6% | 76.9% |
 
 `--no-sampling` skips the 4 sampled rollouts and runs only the 1× greedy pass. It is used for quick validation gates such as `sft_val`.
 
@@ -98,7 +159,7 @@ Under strict (format-required) scoring, sampled results improved after training 
    * **Formula:**
      $$\text{Greedy Exact Match (Strict XML)} = \frac{\text{Valid Format AND Right Answer}}{\text{Total Test Questions (1,319)}}$$
    * **Baseline (1,319 questions):** **58.6%**.
-     *This tells you: "The ~8-point drop from Greedy Exact Match (Flexible) shows some completions got the right math answer without strictly adhering to your required schema."*
+     *This tells you: "The ~8-point drop from Greedy Exact Match (Flexible) shows some completions got the right math answer without strictly adhering to the required schema."*
 
 3. **Format Compliance (`greedy.format_compliance`)**
    * **What it measures:** Out of all 1,319 test questions, what percentage of the model's greedy completions successfully followed the required XML output structure—regardless of whether the math answer was right or wrong?
@@ -134,7 +195,7 @@ Under strict (format-required) scoring, sampled results improved after training 
    * **Formula:**
      $$\text{Pass@4} = \mathbb{E}\left[1 - \frac{\binom{n - c}{4}}{\binom{n}{4}}\right] \quad (n = 4)$$
    * **Baseline (1,319 questions):** **84.6%**.
-     *This tells you: "The jump from 60.5% (Pass@1) to 84.6% (Pass@4) confirms the base model already has the latent reasoning capacity that GRPO can amplify."*
+     *This tells you: "The jump from 60.5% (Pass@1) to 84.6% (Pass@4) suggests the base model has latent reasoning headroom that RL methods such as GRPO aim to exploit."*
 
 ### Metric Behavior Examples (GSM8K Gold = 42)
 
@@ -157,14 +218,15 @@ Under strict (format-required) scoring, sampled results improved after training 
 | Format Compliance | **PASS** | **PASS** | FAIL | FAIL |
 | Conditional Accuracy | Contributes to numerator | Contributes to denominator | Excluded (not format-valid) | Excluded (not format-valid) |
 | Format-Valid but Wrong | No | **YES** | No | No |
-| Pass@1 (T=0.7, Flex) | Contributes if sampled | No (unless another sample passes) | Contributes to `pass@k` | No |
-| Pass@4 (T=0.7, Flex) | Contributes if sampled | No (unless another sample passes) | Contributes to `pass@k` | No |
+| Pass@1 (T=0.7, Flex) | Counts as a correct sample | Counts as an incorrect sample | Counts as a correct sample | Counts as an incorrect sample |
+| Pass@4 (T=0.7, Flex) | Prompt passes | Passes only if another sample is right | Prompt passes | Passes only if another sample is right |
 
-### Reproducing & Populating This Table
+### Reproducing & Populating These Tables
 
 See [Pipeline](#pipeline) for the smoke checks and gates to run before each full job.
 
 ```bash
+# Iteration 1
 # Phase 1: Data
 uv run python -m src.data.prepare_data
 
@@ -183,6 +245,19 @@ uv run python -m src.training.train_grpo --config configs/grpo_config.yaml
 uv run python -m src.evaluation.evaluate --name sft --adapter ./checkpoints/qwen-gsm8k-sft
 uv run python -m src.evaluation.evaluate --name grpo --model ./checkpoints/qwen-gsm8k-sft-merged \
     --adapter ./checkpoints/qwen-gsm8k-grpo
+
+# Iteration 2: RFT data -> RFT (LoRA SFT on rft_train.jsonl) -> RFT eval
+uv run python -m src.data.build_rft_data
+uv run python -m src.training.train_sft --train-file data/processed/rft_train.jsonl \
+    --output-dir ./checkpoints/qwen-gsm8k-rft --merged-dir ./checkpoints/qwen-gsm8k-rft-merged
+# (copy the sft_* reports to rft_* and restore sft_train_summary.json; see the report-overwrite caveat)
+uv run python -m src.evaluation.evaluate --name rft --adapter ./checkpoints/qwen-gsm8k-rft
+
+# Iteration 2: GRPO on top of merged RFT weights -> RFT-GRPO eval
+uv run python -m src.training.train_grpo --model ./checkpoints/qwen-gsm8k-rft-merged \
+    --output-dir ./checkpoints/qwen-gsm8k-rft-grpo
+uv run python -m src.evaluation.evaluate --name rft_grpo --model ./checkpoints/qwen-gsm8k-rft-merged \
+    --adapter ./checkpoints/qwen-gsm8k-rft-grpo
 ```
 
 ## Setup
@@ -269,6 +344,11 @@ uv run python -m src.evaluation.evaluate --name sft_val --data data/processed/va
   greedy-decoded with the unmerged adapter and with the merged checkpoint. The script exits non-zero if format
   validity or extracted answers differ (see `reports/sft_merge_sanity.json`).
 - **Other modes:** `--merge-only` re-merges an existing adapter, and `--sanity-only` re-runs only the check.
+- **RFT variant (Iteration 2):** `uv run python -m src.data.build_rft_data` samples 4 completions per
+  `sft_train.jsonl` prompt from the base model at T=0.7. It keeps the first strict winner per prompt (valid XML,
+  correct answer, not clipped) and writes `data/processed/rft_train.jsonl` + `reports/rft_data_summary.json`.
+  The same `train_sft.py` then trains on it with `--train-file data/processed/rft_train.jsonl --output-dir
+  ./checkpoints/qwen-gsm8k-rft --merged-dir ./checkpoints/qwen-gsm8k-rft-merged`.
 
 ### Phase 4: Stage 2 GRPO
 
@@ -286,6 +366,8 @@ uv run python -m src.training.train_grpo --reference-free --output-dir ./checkpo
 ```
 
 - **Policy:** `./checkpoints/qwen-gsm8k-sft-merged` plus a fresh LoRA adapter with the same settings as SFT.
+  Iteration 2 passes `--model ./checkpoints/qwen-gsm8k-rft-merged --output-dir ./checkpoints/qwen-gsm8k-rft-grpo`
+  instead.
 - **Rewards:**
   - `format_reward`: +0.2 for a valid, non-empty `<think>…</think><answer>…</answer>`.
   - `accuracy_reward`: +1.0 via `math_verify`, with a `|pred − gold| < 1e-5` fallback (only when XML format is valid; returns `0.0` otherwise).
@@ -295,6 +377,9 @@ uv run python -m src.training.train_grpo --reference-free --output-dir ./checkpo
   | Valid XML + right answer | `+0.2` | `+1.0` | **`1.2`** |
   | Valid XML + wrong answer | `+0.2` | `0.0` | **`0.2`** |
   | Invalid XML (right or wrong) | `0.0` | `0.0` | **`0.0`** |
+
+  The format gate on `accuracy_reward` was added after Iteration 1. That GRPO run credited a correct answer with
+  `+1.0` even when the XML was invalid.
 
 - **GRPOConfig:** `learning_rate=1e-6`, batch 1 × grad-accum 4, `num_generations=4`,
   `max_completion_length=512`, `beta=0.04`, `logging_steps=10`, `save_steps=50`, `scale_rewards="group"`,
@@ -314,7 +399,7 @@ uv run python -m src.evaluation.evaluate --name grpo --model ./checkpoints/qwen-
 uv run python -m src.evaluation.compare diff reports/sft_eval.jsonl reports/grpo_eval.jsonl --labels SFT GRPO \
     --output reports/sft_vs_grpo_changes.jsonl
 uv run python -m src.evaluation.compare table reports/baseline_summary.json reports/sft_summary.json \
-    reports/grpo_summary.json --labels Base SFT GRPO
+    reports/grpo_summary.json --labels Baseline SFT GRPO
 ```
 
 **Post-cleanup reproduction (not part of the main path):** after `./checkpoints/qwen-gsm8k-sft-merged` has been
@@ -324,6 +409,9 @@ adapters, merged in order, rebuild the same weights:
 ```bash
 uv run python -m src.evaluation.evaluate --name grpo --model Qwen/Qwen2.5-1.5B-Instruct \
     --adapter ./checkpoints/qwen-gsm8k-sft --adapter ./checkpoints/qwen-gsm8k-grpo
+# Iteration 2 equivalent (after ./checkpoints/qwen-gsm8k-rft-merged is deleted)
+uv run python -m src.evaluation.evaluate --name rft_grpo --model Qwen/Qwen2.5-1.5B-Instruct \
+    --adapter ./checkpoints/qwen-gsm8k-rft --adapter ./checkpoints/qwen-gsm8k-rft-grpo
 ```
 
 ## Repository layout
@@ -331,9 +419,9 @@ uv run python -m src.evaluation.evaluate --name grpo --model Qwen/Qwen2.5-1.5B-I
 ```
 configs/            model_config.yaml (shared LoRA block), sft_config.yaml, grpo_config.yaml
 data/raw/           raw GSM8K snapshot (gitignored)
-data/processed/     val / sft_train / grpo_train / test .jsonl + split_ledger.json (gitignored)
+data/processed/     val / sft_train / grpo_train / test / rft_train .jsonl + split_ledger.json (gitignored)
 src/utils/          runtime.py (MPS env, device + dtype resolution), io.py
-src/data/           prepare_data.py
+src/data/           prepare_data.py, build_rft_data.py
 src/evaluation/     answer_extractor.py, metrics.py, generation.py, evaluate.py, compare.py
 src/rewards/        format_reward.py, accuracy_reward.py
 src/training/       train_sft.py, sft_audit.py, train_grpo.py, common.py
@@ -363,15 +451,18 @@ checkpoints are produced by the training scripts.
 
 ## Safe cleanup order
 
-1. **First,** prune the intermediate `checkpoint-*` folders inside `./checkpoints/qwen-gsm8k-sft/` and
-   `./checkpoints/qwen-gsm8k-grpo/`. These come from `save_strategy=epoch` / `save_steps=50`. Keep the final
-   adapter files at the top level of each directory.
+1. **First,** prune the intermediate `checkpoint-*` folders inside each adapter directory
+   (`./checkpoints/qwen-gsm8k-{sft,grpo,rft,rft-grpo}/`). These come from `save_strategy=epoch` / `save_steps=50`.
+   Keep the final adapter files at the top level of each directory.
 2. **Only after** GRPO has finished *and* the final `test.jsonl` metrics are logged
    (`reports/{baseline,sft,grpo}_summary.json` committed, W&B synced), do the following:
    - Re-run `uv run python -m src.training.train_sft --sanity-only`.
    - Then delete `./checkpoints/qwen-gsm8k-sft-merged`.
-3. **Keep** the cached base model, `./checkpoints/qwen-gsm8k-sft` and `./checkpoints/qwen-gsm8k-grpo`. Together
-   they fully reconstruct every checkpoint (see the stacked `--adapter` command above).
+
+   The same rule applies to Iteration 2: delete `./checkpoints/qwen-gsm8k-rft-merged` only after RFT-GRPO has
+   finished and `reports/rft_grpo_summary.json` is committed.
+3. **Keep** the cached base model and every final adapter directory (`./checkpoints/qwen-gsm8k-{sft,grpo,rft,rft-grpo}`).
+   Together they fully reconstruct every checkpoint (see the stacked `--adapter` command above).
 
 ## Deviations from the reference spec
 
@@ -383,7 +474,7 @@ checkpoints are produced by the training scripts.
 - **`processing_class`:** this is a `SFTTrainer` / `GRPOTrainer` argument in TRL, not an `SFTConfig` field, so
   it is passed to the trainers.
 - **GRPO `ref_model`:** TRL 1.x's `GRPOTrainer` has no `ref_model` argument. With PEFT and `beta=0.04`, the
-  frozen reference is the SFT-merged model with the adapter disabled. That is the same weights as the spec's
+  frozen reference is the merged starting model (SFT or RFT) with the adapter disabled. That is the same weights as the spec's
   reference copy, without allocating a second model. `--reference-free` (`beta=0.0`) loads no reference model.
 - **GRPO `max_prompt_length`:** removed from `GRPOConfig` in TRL 1.x, so it is enforced by filtering the dataset.
 - **Model loading:** Transformers 5 uses `from_pretrained(..., dtype=...)` instead of `torch_dtype=`.
