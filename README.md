@@ -53,8 +53,6 @@ Results are organized into three iterations that share the same baseline, evalua
 | Pass@1 (T=0.7, Flex) | 60.5% | 50.9% | 50.9% |
 | Pass@4 (T=0.7, Flex) | 84.6% | 77.6% | 77.0% |
 
-Strict sampled companions (Baseline → SFT → GRPO): `pass@1_strict` 41.9% → 50.9% → 50.9%, `pass@4_strict` 75.4% → 77.6% → 76.9%. Under strict (format-required) scoring, sampled results improved even though flexible Pass@k fell.
-
 #### Length, Truncation, Memory & Wall Time
 
 | Metric | Baseline | SFT | GRPO |
