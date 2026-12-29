@@ -74,12 +74,12 @@ Results are organized into iterations that share the same baseline, evaluation p
 
 - **Baseline:** shared with Iteration 1 · `reports/baseline_summary.json`
 - **RFT:** the base model answered each of the 2,000 SFT training questions 4 times (T=0.7), and the first answer with valid XML and the correct result was kept. This gave 1,703 examples in the model's own style (~146 tokens on average, longer than the human-written solutions), which trained a LoRA adapter with the same SFT config (`r=16, alpha=32`, 2 epochs).
-- **GRPO v1:** same GRPO hyperparameters as Iteration 1 but with the format-gated accuracy reward, using a fresh LoRA on top of `./checkpoints/qwen-gsm8k-rft-merged` (300 steps) · `reports/rft_grpo_summary.json` + `rft_grpo_train_summary.json`
-- **GRPO v2 — Pending (overnight run):** `configs/grpo_v2_config.yaml` raises `lr` 5× to `5e-6`, lowers `beta` to `0.01` and extends training to `max_steps=800` (DAPO, `G=4` unchanged), with a fresh LoRA on top of `./checkpoints/qwen-gsm8k-rft-merged` → `./checkpoints/qwen-gsm8k-rft-grpo-v2`
+- **GRPO v1:** `loss_type=dapo`, `lr=1e-6`, `beta=0.04`, `max_steps=300` (the same settings as Iteration 1). A new LoRA adapter was trained on top of the RFT model.
+- **GRPO v2 — Pending (overnight run):** `loss_type=dapo`, `lr=5e-6`, `beta=0.01`, `max_steps=800` (`configs/grpo_v2_config.yaml`). Compared with v1, it uses a 5× higher learning rate (`1e-6` → `5e-6`), a weaker pull back toward the starting model (`beta` `0.04` → `0.01`), and more than 2.5× as many steps (`300` → `800`). The loss type, group size (`G=4`) and reward are unchanged. Like v1, it trains a new LoRA adapter on top of the RFT model.
 
 #### Summary Table
 
-| Metric | Baseline | RFT | GRPO v1 (DAPO, lr=1e-6, beta=0.04, max_steps=300) | GRPO v2 (DAPO, lr=5e-6, beta=0.01, max_steps=800) |
+| Metric | Baseline | RFT | GRPO v1 | GRPO v2 |
 | :--- | :---: | :---: | :---: | :---: |
 | Greedy Exact Match (Flexible) | 66.6% | 68.2% | 68.9% | Pending |
 | Greedy Exact Match (Strict XML) | 58.6% | 68.2% | 68.9% | Pending |
