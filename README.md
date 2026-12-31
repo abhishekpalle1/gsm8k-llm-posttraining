@@ -1,10 +1,12 @@
-# gsm8k-llm-posttraining
+# GSM8K LLM Post-Training
 
-Post-training `Qwen/Qwen2.5-1.5B-Instruct` on GSM8K on a single **32 GB Apple Silicon Mac (MPS, FP32)** using plain PyTorch, Transformers, TRL, and PEFT—kept deliberately minimal so every training and reward step stays transparent and debuggable.
+Investigated how supervised fine-tuning, rejection sampling, and reinforcement learning affect mathematical reasoning and structured output in `Qwen/Qwen2.5-1.5B-Instruct`.
 
-By diagnosing why standard SFT compressed reasoning outputs and switching to on-policy **Rejection-sampling Fine-Tuning (RFT)** followed by **GRPO**, strict XML Exact Match improved from **58.6% → 68.9% (+10.3 pp)** and Format Compliance rose from **87.5% → 99.5% (+12.0 pp)** on the untouched 1,319-question GSM8K test set.
+Standard SFT raised format compliance from **87.5% to 99.8%** but reduced flexible math accuracy from **66.6% to 58.8%**. Training on the model’s own verified solutions through RFT reversed that decline. The final RFT → GRPO pipeline achieved **68.9% strict exact match (+10.3 pp)**, **68.9% flexible exact match (+2.3 pp)**, and **99.5% format compliance** on the held-out 1,319-question GSM8K test set.
 
-The project compares independent post-training branches starting from the same base model (`Qwen/Qwen2.5-1.5B-Instruct`), measuring format compliance, math accuracy, and step-by-step gains using four building blocks:
+All completed experiments ran on a single **32 GB Apple Silicon Mac** using PyTorch, Transformers, TRL, and PEFT. The implementation includes deterministic reward verification, training-data audits, checkpoint merge validation, and reproducible evaluation.
+
+The pipelines use four building blocks:
 
 - **Base Model:** the unmodified `Qwen/Qwen2.5-1.5B-Instruct` model, evaluated as-is.
 - **SFT (Supervised Fine-Tuning):** standard LoRA with teacher forcing on cleaned, human-written GSM8K worked solutions.
@@ -15,7 +17,7 @@ The project compares independent post-training branches starting from the same b
 
 ## Results
 
-All experiments ran locally on a **32 GB Apple Silicon Mac (MPS, FP32)**—roughly **22 hours total** (~6.5 h training + ~15.5 h evaluation across five full 6,595-generation test runs) on the untouched 1,319-question GSM8K test set (`data/processed/test.jsonl`). Every iteration starts fresh from the same base model (`Qwen/Qwen2.5-1.5B-Instruct`) and shares the same evaluation protocol and metric definitions (see [Metrics](#metrics)).
+All experiments ran locally on a **32 GB Apple Silicon Mac (MPS, FP32)**—roughly **26.7 hours of recorded training, evaluation, and RFT data generation** (~6.5 h training, ~15.5 h evaluation across five full 6,595-generation test runs, and ~4.6 h RFT data generation) on the untouched 1,319-question GSM8K test set (`data/processed/test.jsonl`). Every iteration starts fresh from the same base model (`Qwen/Qwen2.5-1.5B-Instruct`) and shares the same evaluation protocol and metric definitions (see [Metrics](#metrics)).
 
 ### Headline Comparison (Endpoints vs. Base Model)
 
@@ -52,14 +54,14 @@ Each delta in parentheses shows the change **from the immediately preceding stag
 - **Format jumped, accuracy stalled:** SFT pushed Format Compliance from 87.5% to 99.8%, but Strict XML Exact Match barely moved (58.6% → 58.8% → 58.6%).
 - **GRPO was a near-no-op over SFT:** a per-question greedy diff (`reports/sft_vs_grpo_changes.jsonl`) found 5 fixes vs. 8 regressions across 1,319 prompts (net −3).
 - **Diagnosis:**
-  1. **"Terse data trap" in SFT:** short human-written rationales cut average output length from 155.0 to 99.5 tokens, pulling the model into a compressed, off-policy style and dropping flexible Greedy Exact Match from 66.6% to 58.8% (−7.8 pp).
-  2. **Conservative GRPO step size:** `lr=1e-6` over 300 steps kept the policy close to SFT.
+  1. **Training-data distribution mismatch (hypothesis):** after SFT on short human-written rationales, average output length fell from 155.0 to 99.5 tokens and flexible Greedy Exact Match dropped from 66.6% to 58.8% (−7.8 pp). Response length may contribute to the regression, but the experiment does not isolate its effect.
+  2. **Conservative GRPO step size (hypothesis):** `lr=1e-6` over 300 steps may have limited the gain over SFT.
 
 ### Iteration 2: Base → RFT → GRPO (v1 Complete; v2 Pending)
 
 To test the terse-data hypothesis, Iteration 2 starts fresh from the base model—**not** on top of Iteration 1. Each delta in parentheses shows the change **from the immediately preceding stage** (RFT vs. Base; GRPO v1 vs. RFT).
 
-- **RFT:** sampled 4 responses (T=0.7) from the base model on each of the 2,000 `sft_train` prompts and kept the first valid-XML correct solution. This yielded 1,703 in-distribution examples (~146 tokens mean), trained with the same LoRA SFT config (`r=16, alpha=32`, 2 epochs).
+- **RFT:** sampled 4 responses (T=0.7) from the base model on each of the 2,000 `sft_train` prompts and kept the first valid-XML correct solution. This yielded 1,703 model-generated training examples (~146 tokens mean), trained with the same LoRA SFT config (`r=16, alpha=32`, 2 epochs).
 - **GRPO v1:** `loss_type=dapo`, `lr=1e-6`, `beta=0.04`, `max_steps=300` (matching Iteration 1, with format-gated accuracy reward—wrong-XML right answers score `0.0`). Trained as a fresh LoRA on top of the merged RFT weights.
 
 | Metric | Base Model | RFT *(Δ vs. Base)* | GRPO v1 *(Δ vs. RFT)* |
@@ -80,7 +82,7 @@ To test the terse-data hypothesis, Iteration 2 starts fresh from the base model�
 *\*Footnotes (1)–(3) from Iteration 1 apply. RFT training: 5,991.9 s, 2 epochs / 214 steps, final `train_loss` 0.1609, `mean_token_accuracy` 0.9521. GRPO v1 training: 7,204.0 s, 300 steps.*
 
 - **RFT lifted accuracy without compressing outputs:** Strict Exact Match jumped **+9.6 pp** (58.6% → 68.2%; flexible and strict round identically: `0.6823` vs. `0.6816`, one prompt apart), Format Compliance hit 99.4%, and output length stayed natural (~156 tokens)—supporting the terse-data hypothesis from Iteration 1.
-- **GRPO v1 added a small gain (+0.7 pp):** Strict Exact Match moved 68.2% → 68.9% (899 → 909 of 1,319 prompts), while flexible Pass@4 dipped 85.7% → 84.6%. Diagnostics point to two bottlenecks: conservative step size (`lr=1e-6`, `beta=0.04`, 300 steps) and small rollout groups (`G=4`), where `frac_reward_zero_std` in `reports/rft_grpo_train_summary.json` ranged from 0.2 to 0.9 across the 30 logged steps (median 0.6), leaving zero learning signal for most groups.
+- **GRPO v1 added a small gain (+0.7 pp):** Strict Exact Match moved 68.2% → 68.9% (899 → 909 of 1,319 prompts), while flexible Pass@4 dipped 85.7% → 84.6%. Possible bottlenecks include conservative step size (`lr=1e-6`, `beta=0.04`, 300 steps) and small rollout groups (`G=4`), where `frac_reward_zero_std` in `reports/rft_grpo_train_summary.json` ranged from 0.2 to 0.9 across the 30 logged steps (median 0.6), giving those groups zero within-group reward advantage. These diagnostics do not establish how much either factor limited accuracy.
 - **Strict sampled companions (Base → RFT → GRPO v1):** `pass@1_strict` 41.9% → 67.1% → 67.1%, `pass@4_strict` 75.4% → 85.6% → 84.6%, `sampled_format_compliance` 66.8% → 99.1% → 99.2%.
 
 ### Next Experiments
@@ -115,7 +117,7 @@ All iterations build on the same data splits, base model (`Qwen/Qwen2.5-1.5B-Ins
   | `grpo_train` | `[2300:7473]` | 5,173 |
   | `test` | untouched | 1,319 |
 
-- **Evaluation (`src/evaluation/evaluate.py`):** Evaluates the base model or any adapter checkpoint (`reports/<name>_summary.json`, plus `--limit 20 --no-sampling` for smoke checks). Tracks Greedy Exact Match (flexible and strict XML), Pass@1 and Pass@4 from 4 samples at T=0.7 (plain temperature so Qwen's default `top_p`, `top_k`, and `repetition_penalty` don't apply), format compliance %, conditional accuracy, format-valid-but-wrong rate, mean completion length (overall, correct, incorrect), `clipped_ratio`, wall time, and peak memory.
+- **Evaluation (`src/evaluation/evaluate.py`):** Evaluates the base model or any adapter checkpoint (`reports/<name>_summary.json`, plus `--limit 20 --no-sampling` for smoke checks). Tracks Greedy Exact Match (flexible and strict XML), Pass@1 and Pass@4 from 4 samples at T=0.7 (plain temperature so Qwen's default `top_p`, `top_k`, and `repetition_penalty` don't apply), format compliance %, conditional accuracy, format-valid-but-wrong rate, mean completion length (overall, correct, incorrect), `clipped_ratio`, wall time, and the recorded end-of-run MPS memory reading.
 - **Comparison & post-cleanup evaluation (`src/evaluation/compare.py`):** Produces per-question greedy diffs (`diff`, e.g. `reports/sft_vs_grpo_changes.jsonl`) and side-by-side summary tables (`table`). If merged checkpoints are deleted later, GRPO and RFT-GRPO can still be evaluated from `Qwen/Qwen2.5-1.5B-Instruct` by passing both `--adapter` flags in order (SFT/RFT first, then GRPO).
 - **Offline unit tests (`tests/`):** Mocked tests (`uv run pytest`) verify data prep, reward logic, label masking, and evaluation metrics without requiring a GPU or MPS before running multi-hour jobs.
 
