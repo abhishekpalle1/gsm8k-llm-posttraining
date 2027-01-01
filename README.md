@@ -45,11 +45,10 @@ Each delta in parentheses shows the change **from the immediately preceding stag
 | Pass@4 (T=0.7, Flex) | 84.6% | 77.6% (−7.0 pp) | 77.0% (−0.6 pp) |
 | Avg Tokens (All) | 155.0 | 99.5 (−55.5) | 100.0 (+0.5) |
 | Clipped Ratio (512 new tokens) | 0.5% | 0.2% | 0.2% |
-| End-of-Run MPS Memory (GB)* | 9.8 | 9.8 | 9.8 |
 | Train Wall Time (h)* | N/A | 1.60 | 1.28 |
 | Eval Wall Time (h)* | 3.48 | 2.40 | 2.50 |
 
-*\*Footnotes: (1) `Format-Valid but Wrong` uses all 1,319 test prompts as the denominator, not only format-valid ones. (2) MPS memory is a single end-of-run `driver_allocated_memory()` reading (not a true high-water mark). (3) Train wall time covers `trainer.train()` only; eval wall time includes model loading and adapter merging (greedy + 4× sampled over 1,319 test questions).*
+*\*Footnotes: (1) `Format-Valid but Wrong` uses all 1,319 test prompts as the denominator, not only format-valid ones. (2) Train wall time covers `trainer.train()` only; eval wall time includes model loading and adapter merging (greedy + 4× sampled over 1,319 test questions).*
 
 - **Format jumped, accuracy stalled:** SFT pushed Format Compliance from 87.5% to 99.8%, but strict Greedy Exact Match barely moved (58.6% → 58.8% → 58.6%).
 - **GRPO was a near-no-op over SFT:** a per-question greedy diff (`reports/sft_vs_grpo_changes.jsonl`) found 5 fixes vs. 8 regressions across 1,319 prompts (net −3).
@@ -75,11 +74,10 @@ To test the terse-data hypothesis, Iteration 2 starts fresh from the base model�
 | Pass@4 (T=0.7, Flex) | 84.6% | 85.7% (+1.1 pp) | 84.6% (−1.1 pp) |
 | Avg Tokens (All) | 155.0 | 156.0 (+1.0) | 157.7 (+1.7) |
 | Clipped Ratio (512 new tokens) | 0.5% | 0.6% | 0.5% |
-| End-of-Run MPS Memory (GB)* | 9.8 | 9.8 | 9.8 |
 | Train Wall Time (h)* | N/A | 1.66 | 2.00 |
 | Eval Wall Time (h)* | 3.48 | 3.59 | 3.55 |
 
-*\*Footnotes (1)–(3) from Iteration 1 apply. RFT training: 5,991.9 s, 2 epochs / 214 steps, final `train_loss` 0.1609, `mean_token_accuracy` 0.9521. GRPO v1 training: 7,204.0 s, 300 steps.*
+*\*Footnotes (1)–(2) from Iteration 1 apply. RFT training: 5,991.9 s, 2 epochs / 214 steps, final `train_loss` 0.1609, `mean_token_accuracy` 0.9521. GRPO v1 training: 7,204.0 s, 300 steps.*
 
 - **RFT lifted accuracy without compressing outputs:** strict Greedy Exact Match jumped **+9.6 pp** (58.6% → 68.2%; flexible and strict round identically: `0.6823` vs. `0.6816`, one prompt apart), Format Compliance hit 99.4%, and output length stayed natural (~156 tokens)—supporting the terse-data hypothesis from Iteration 1.
 - **GRPO v1 added a small gain (+0.7 pp):** strict Greedy Exact Match moved 68.2% → 68.9% (899 → 909 of 1,319 prompts), while flexible Pass@4 dipped 85.7% → 84.6%. Possible bottlenecks include conservative step size (`lr=1e-6`, `beta=0.04`, 300 steps) and small rollout groups (`G=4`), where `frac_reward_zero_std` in `reports/rft_grpo_train_summary.json` ranged from 0.2 to 0.9 across the 30 logged steps (median 0.6), giving those groups zero within-group reward advantage. These diagnostics do not establish how much either factor limited accuracy.
