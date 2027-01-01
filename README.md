@@ -17,11 +17,11 @@ The pipelines use four building blocks:
 
 ## Results
 
-All experiments ran locally on a **32 GB Apple Silicon Mac (MPS, FP32)**—roughly **26.7 hours of recorded training, evaluation, and RFT data generation** (~6.5 h training, ~15.5 h evaluation across five full 6,595-generation test runs, and ~4.6 h RFT data generation) on the untouched 1,319-question GSM8K test set (`data/processed/test.jsonl`). Every iteration starts fresh from the same base model (`Qwen/Qwen2.5-1.5B-Instruct`) and shares the same evaluation protocol and metric definitions (see [Metrics](#metrics)).
+All results below are on the untouched 1,319-question GSM8K test set (`data/processed/test.jsonl`). See [Metrics](#metrics) for the evaluation protocol and metric definitions.
 
 ### Headline Comparison (Endpoints vs. Base Model)
 
-| Branch | Greedy EM (Strict XML) | Greedy EM (Flexible) | Format Compliance | Avg Tokens |
+| Branch | Greedy Exact Match (Strict XML) | Greedy Exact Match (Flexible) | Format Compliance | Avg Tokens |
 | :--- | :---: | :---: | :---: | :---: |
 | **Base Model** (`Qwen/Qwen2.5-1.5B-Instruct`) | 58.6% | 66.6% | 87.5% | 155.0 |
 | **Iteration 1:** Base → SFT → GRPO | 58.6% (0.0 pp) | 58.6% (−8.0 pp) | 99.8% (+12.3 pp) | 100.0 |
@@ -36,8 +36,8 @@ Each delta in parentheses shows the change **from the immediately preceding stag
 
 | Metric | Base Model | SFT *(Δ vs. Base)* | GRPO *(Δ vs. SFT)* |
 | :--- | :---: | :---: | :---: |
-| Greedy Exact Match (Flexible) | 66.6% | 58.8% (−7.8 pp) | 58.6% (−0.2 pp) |
 | Greedy Exact Match (Strict XML) | 58.6% | 58.8% (+0.2 pp) | 58.6% (−0.2 pp) |
+| Greedy Exact Match (Flexible) | 66.6% | 58.8% (−7.8 pp) | 58.6% (−0.2 pp) |
 | Format Compliance | 87.5% | 99.8% (+12.3 pp) | 99.8% (0.0 pp) |
 | Conditional Accuracy | 67.0% | 59.0% (−8.0 pp) | 58.7% (−0.3 pp) |
 | Format-Valid but Wrong* | 28.9% | 40.9% (+12.0 pp) | 41.2% (+0.3 pp) |
@@ -51,7 +51,7 @@ Each delta in parentheses shows the change **from the immediately preceding stag
 
 *\*Footnotes: (1) `Format-Valid but Wrong` uses all 1,319 test prompts as the denominator, not only format-valid ones. (2) MPS memory is a single end-of-run `driver_allocated_memory()` reading (not a true high-water mark). (3) Train wall time covers `trainer.train()` only; eval wall time includes model loading and adapter merging (greedy + 4× sampled over 1,319 test questions).*
 
-- **Format jumped, accuracy stalled:** SFT pushed Format Compliance from 87.5% to 99.8%, but Strict XML Exact Match barely moved (58.6% → 58.8% → 58.6%).
+- **Format jumped, accuracy stalled:** SFT pushed Format Compliance from 87.5% to 99.8%, but strict Greedy Exact Match barely moved (58.6% → 58.8% → 58.6%).
 - **GRPO was a near-no-op over SFT:** a per-question greedy diff (`reports/sft_vs_grpo_changes.jsonl`) found 5 fixes vs. 8 regressions across 1,319 prompts (net −3).
 - **Diagnosis:**
   1. **Training-data distribution mismatch (hypothesis):** after SFT on short human-written rationales, average output length fell from 155.0 to 99.5 tokens and flexible Greedy Exact Match dropped from 66.6% to 58.8% (−7.8 pp). Response length may contribute to the regression, but the experiment does not isolate its effect.
@@ -66,8 +66,8 @@ To test the terse-data hypothesis, Iteration 2 starts fresh from the base model�
 
 | Metric | Base Model | RFT *(Δ vs. Base)* | GRPO v1 *(Δ vs. RFT)* |
 | :--- | :---: | :---: | :---: |
-| Greedy Exact Match (Flexible) | 66.6% | 68.2% (+1.6 pp) | 68.9% (+0.7 pp) |
 | Greedy Exact Match (Strict XML) | 58.6% | 68.2% (+9.6 pp) | 68.9% (+0.7 pp) |
+| Greedy Exact Match (Flexible) | 66.6% | 68.2% (+1.6 pp) | 68.9% (+0.7 pp) |
 | Format Compliance | 87.5% | 99.4% (+11.9 pp) | 99.5% (+0.1 pp) |
 | Conditional Accuracy | 67.0% | 68.6% (+1.6 pp) | 69.2% (+0.6 pp) |
 | Format-Valid but Wrong* | 28.9% | 31.2% (+2.3 pp) | 30.6% (−0.6 pp) |
@@ -81,8 +81,8 @@ To test the terse-data hypothesis, Iteration 2 starts fresh from the base model�
 
 *\*Footnotes (1)–(3) from Iteration 1 apply. RFT training: 5,991.9 s, 2 epochs / 214 steps, final `train_loss` 0.1609, `mean_token_accuracy` 0.9521. GRPO v1 training: 7,204.0 s, 300 steps.*
 
-- **RFT lifted accuracy without compressing outputs:** Strict Exact Match jumped **+9.6 pp** (58.6% → 68.2%; flexible and strict round identically: `0.6823` vs. `0.6816`, one prompt apart), Format Compliance hit 99.4%, and output length stayed natural (~156 tokens)—supporting the terse-data hypothesis from Iteration 1.
-- **GRPO v1 added a small gain (+0.7 pp):** Strict Exact Match moved 68.2% → 68.9% (899 → 909 of 1,319 prompts), while flexible Pass@4 dipped 85.7% → 84.6%. Possible bottlenecks include conservative step size (`lr=1e-6`, `beta=0.04`, 300 steps) and small rollout groups (`G=4`), where `frac_reward_zero_std` in `reports/rft_grpo_train_summary.json` ranged from 0.2 to 0.9 across the 30 logged steps (median 0.6), giving those groups zero within-group reward advantage. These diagnostics do not establish how much either factor limited accuracy.
+- **RFT lifted accuracy without compressing outputs:** strict Greedy Exact Match jumped **+9.6 pp** (58.6% → 68.2%; flexible and strict round identically: `0.6823` vs. `0.6816`, one prompt apart), Format Compliance hit 99.4%, and output length stayed natural (~156 tokens)—supporting the terse-data hypothesis from Iteration 1.
+- **GRPO v1 added a small gain (+0.7 pp):** strict Greedy Exact Match moved 68.2% → 68.9% (899 → 909 of 1,319 prompts), while flexible Pass@4 dipped 85.7% → 84.6%. Possible bottlenecks include conservative step size (`lr=1e-6`, `beta=0.04`, 300 steps) and small rollout groups (`G=4`), where `frac_reward_zero_std` in `reports/rft_grpo_train_summary.json` ranged from 0.2 to 0.9 across the 30 logged steps (median 0.6), giving those groups zero within-group reward advantage. These diagnostics do not establish how much either factor limited accuracy.
 - **Strict sampled companions (Base → RFT → GRPO v1):** `pass@1_strict` 41.9% → 67.1% → 67.1%, `pass@4_strict` 75.4% → 85.6% → 84.6%, `sampled_format_compliance` 66.8% → 99.1% → 99.2%.
 
 ### Next Experiments
@@ -155,48 +155,54 @@ For each of the 1,319 GSM8K test prompts, the evaluator runs 5 generations in to
 
 ### Metric Definitions
 
-1. **Greedy Exact Match (Flexible) (`greedy.greedy_em`)**
-   * **What it measures:** Out of all 1,319 test questions, what percentage of the model's single deterministic (greedy, T=0.0) answers match the ground truth when using a flexible fallback extractor (credits the right math answer even if the surrounding XML formatting isn't textbook)?
-   * **Formula:**
-     $$\text{Greedy Exact Match (Flexible)} = \frac{\text{Right Answer (Any Format)}}{\text{Total Test Questions (1,319)}}$$
-   * **Baseline (1,319 questions):** **66.6%**.
-
-2. **Greedy Exact Match (Strict XML) (`greedy.greedy_em_strict`)**
+1. **Greedy Exact Match (Strict XML) (`greedy.greedy_em_strict`)**
    * **What it measures:** Out of all 1,319 test questions, what percentage of the model's greedy (T=0.0) answers both followed the exact required XML format and gave the right math answer?
    * **Formula:**
      $$\text{Greedy Exact Match (Strict XML)} = \frac{\text{Valid Format AND Right Answer}}{\text{Total Test Questions (1,319)}}$$
-   * **Baseline (1,319 questions):** **58.6%**.
+   * **Why it matters:** The headline metric. An answer only counts if a downstream parser could actually read it.
+
+2. **Greedy Exact Match (Flexible) (`greedy.greedy_em`)**
+   * **What it measures:** Out of all 1,319 test questions, what percentage of the model's single deterministic (greedy, T=0.0) answers match the ground truth when using a flexible fallback extractor (credits the right math answer even if the surrounding XML formatting isn't textbook)?
+   * **Formula:**
+     $$\text{Greedy Exact Match (Flexible)} = \frac{\text{Right Answer (Any Format)}}{\text{Total Test Questions (1,319)}}$$
+   * **How the answer is extracted:** The extractor picks **one** predicted answer, using the first of these that succeeds. It does not search the output for the ground truth.
+     1. The text inside the first `<answer>…</answer>` block, even if the rest of the XML is invalid.
+     2. Otherwise, the first number after the last `####` (GSM8K style).
+     3. Otherwise, the last number in the output, with commas removed.
+
+     That single answer is then checked against the ground truth numerically (`math_verify`, with a `|pred − gold| < 1e-5` fallback). If no answer is found, the response counts as wrong.
+   * **Why it matters:** Measures math ability on its own. The gap between Flexible and Strict XML is the share of right answers lost to broken formatting.
 
 3. **Format Compliance (`greedy.format_compliance`)**
    * **What it measures:** Out of all 1,319 test questions, what percentage of the model's greedy completions successfully followed the required XML output structure—regardless of whether the math answer was right or wrong?
    * **Formula:**
      $$\text{Format Compliance} = \frac{\text{All Valid Format Responses}}{\text{Total Test Questions (1,319)}}$$
-   * **Baseline (1,319 questions):** **87.5%**.
+   * **Why it matters:** Shows whether the model learned the output format, separately from whether it solved the problem.
 
 4. **Conditional Accuracy (`greedy.conditional_accuracy`)**
    * **What it measures:** Out of **only the responses that followed the valid XML format**, what percentage got the math answer right?
    * **Formula:**
      $$\text{Conditional Accuracy} = \frac{\text{Valid Format AND Right Answer}}{\text{All Valid Format Responses}} = \frac{\text{Greedy Exact Match (Strict XML)}}{\text{Format Compliance}}$$
-   * **Baseline (1,319 questions):** 58.6% / 87.5% = **67.0%**.
+   * **Why it matters:** Separates reasoning from formatting. If Format Compliance rises while Conditional Accuracy falls, training taught the format at the expense of the math.
 
 5. **Format-Valid but Wrong (`greedy.format_valid_but_wrong_rate`)**
    * **What it measures:** Out of **all 1,319 test prompts** (not just the format-valid ones), what percentage followed the valid XML format perfectly, *yet still gave the wrong math answer*?
    * **Formula:** `valid_xml_and_wrong / total_prompts`
      $$\text{Format-Valid but Wrong} = \frac{\text{Valid XML AND Wrong Answer}}{\text{Total Test Prompts (1,319)}}$$
      This equals `format_compliance - greedy_em_strict` only because strict exact matches are a subset of valid-XML outputs. The shortcut does **not** hold for Greedy Exact Match (Flexible).
-   * **Baseline (1,319 prompts):** 87.5% − 58.6% = **28.9%**.
+   * **Why it matters:** Counts math mistakes that better formatting alone can never fix.
 
 6. **Pass@1 (T=0.7, Flex) (`sampled.pass@1`)**
    * **What it measures:** When sampling 4 candidate completions per prompt at temperature `0.7`, the unbiased estimated probability that a single sampled completion gets the right answer (flexible parse).
    * **Formula:**
      $$\text{Pass@1} = \mathbb{E}\left[1 - \frac{\binom{n - c}{1}}{\binom{n}{1}}\right] = \frac{c}{n} \quad (n = 4)$$
-   * **Baseline (1,319 questions):** **60.5%**.
+   * **Why it matters:** The average accuracy of a single sampled answer. Compared with greedy accuracy, it shows how well the model holds up when decoding is random.
 
 7. **Pass@4 (T=0.7, Flex) (`sampled.pass@4`)**
    * **What it measures:** When sampling 4 candidate completions per prompt at temperature `0.7`, the percentage of test questions where **at least one** of the 4 samples gets the right answer (flexible parse).
    * **Formula:**
      $$\text{Pass@4} = \mathbb{E}\left[1 - \frac{\binom{n - c}{4}}{\binom{n}{4}}\right] \quad (n = 4)$$
-   * **Baseline (1,319 questions):** **84.6%**.
+   * **Why it matters:** Whether the model can solve the problem at all within 4 tries. A large gap above Pass@1 means correct answers already appear in the model's samples, which is the signal RL methods such as GRPO try to turn into greedy accuracy.
 
 ### Metric Behavior Examples (GSM8K Gold = 42)
 
@@ -210,8 +216,8 @@ For each of the 1,319 GSM8K test prompts, the evaluator runs 5 generations in to
 
 | Metric | Valid XML + right (`<answer>42</answer>`) | Valid XML + wrong (`<answer>41</answer>`) | Broken XML + right (`...42 apples.`) | Broken XML + wrong (`...41 apples.`) |
 | :--- | :---: | :---: | :---: | :---: |
-| Greedy Exact Match (Flexible) | **PASS** | FAIL | **PASS** | FAIL |
 | Greedy Exact Match (Strict XML) | **PASS** | FAIL | FAIL | FAIL |
+| Greedy Exact Match (Flexible) | **PASS** | FAIL | **PASS** | FAIL |
 | Format Compliance | **PASS** | **PASS** | FAIL | FAIL |
 | Conditional Accuracy | Numerator | Denominator | Excluded | Excluded |
 | Format-Valid but Wrong | No | **YES** | No | No |
