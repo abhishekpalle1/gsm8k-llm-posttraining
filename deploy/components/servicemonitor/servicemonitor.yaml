@@ -1,0 +1,14 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: gsm8k-serving
+spec:
+  selector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: ["vllm", "gateway"]
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s

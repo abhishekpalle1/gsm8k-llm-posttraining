@@ -1,0 +1,23 @@
+# Scales only the CPU-bound gateway. The vLLM Deployment is pinned to one GPU replica; scale it on
+# vllm:num_requests_waiting / KV-cache usage (Prometheus Adapter or KEDA) once more GPUs are available.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: gateway
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: gateway
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300

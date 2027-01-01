@@ -290,6 +290,19 @@ uv run python -m src.evaluation.evaluate --name rft_grpo_v2 --model ./checkpoint
     --adapter ./checkpoints/qwen-gsm8k-rft-grpo-v2
 ```
 
+## Serving & Deployment
+
+An additive serving layer exports the final checkpoint, serves it with vLLM behind a FastAPI gateway (`/v1/solve`, `/health`, `/ready`, `/metrics`), and benchmarks it. The benchmark has three experiments:
+- **E1:** HF Transformers vs vLLM, both in bf16.
+- **E2:** concurrency 1/16/32.
+- **E3:** prefix caching off/on, cold vs warm.
+
+It also ships Docker images, Kustomize overlays (`rft`, `grpo-v1`, `local-kind`), and Argo CD Applications for rollout and rollback.
+
+- The gateway defaults to `ENABLE_VLLM=false`, and `vllm` lives only in the optional `serving` extra.
+- Benchmark results are written to `reports/serving/<run_id>/`. No serving numbers have been recorded yet.
+- See [docs/serving_and_k8s.md](docs/serving_and_k8s.md) for concepts, commands, and the GPU runbook.
+
 ## Repository Layout & Checkpoints
 
 ```
@@ -301,6 +314,10 @@ src/data/           prepare_data.py, build_rft_data.py
 src/evaluation/     answer_extractor.py, metrics.py, generation.py, evaluate.py, compare.py
 src/rewards/        format_reward.py, accuracy_reward.py
 src/training/       train_sft.py, sft_audit.py, train_grpo.py, common.py
+src/serving/        export_merged.py, gateway.py, hf_server.py, openai_stream.py, benchmark.py (see docs/serving_and_k8s.md)
+docker/             Dockerfile.vllm (+ vllm-entrypoint.sh), Dockerfile.gateway
+deploy/             Kustomize base, optional components (hpa, servicemonitor), overlays (rft, grpo-v1, local-kind), argocd/
+docs/               serving_and_k8s.md (serving concepts, benchmark + K8s/Argo CD runbook)
 tests/              offline unit tests (fake tokenizer + fake dataset loader)
 reports/            *_summary.json, audits and train summaries (tracked); *.jsonl per-example dumps (ignored)
 checkpoints/        adapters and merged weights (gitignored)

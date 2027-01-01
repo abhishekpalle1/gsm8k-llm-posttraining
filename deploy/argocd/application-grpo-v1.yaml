@@ -1,0 +1,35 @@
+# Both Applications share one name, so applying either file repoints the same Argo CD app:
+#   rollout : kubectl apply -n argocd -f deploy/argocd/application-grpo-v1.yaml
+#   rollback: kubectl apply -n argocd -f deploy/argocd/application-rft.yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: gsm8k-serving
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: gsm8k-serving
+    gsm8k.serving/model: grpo-v1
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/abhishekpalle1/gsm8k-llm-posttraining.git
+    targetRevision: main
+    path: deploy/overlays/grpo-v1
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: gsm8k-serving
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+    retry:
+      limit: 3
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m
+  revisionHistoryLimit: 10

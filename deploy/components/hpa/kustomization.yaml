@@ -1,0 +1,8 @@
+# Optional: requires metrics-server. Enable from an overlay with
+#   components:
+#     - ../../components/hpa
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+resources:
+  - hpa.yaml

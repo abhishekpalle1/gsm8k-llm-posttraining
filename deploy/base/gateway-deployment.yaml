@@ -1,0 +1,79 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway
+  labels:
+    app.kubernetes.io/name: gateway
+    app.kubernetes.io/component: api-gateway
+spec:
+  replicas: 2
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: gateway
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: gateway
+        app.kubernetes.io/component: api-gateway
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: /metrics
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: gateway
+          image: gsm8k-gateway
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: ENABLE_VLLM
+              valueFrom:
+                configMapKeyRef:
+                  name: serving-config
+                  key: ENABLE_VLLM
+            - name: MODEL_NAME
+              valueFrom:
+                configMapKeyRef:
+                  name: serving-config
+                  key: SERVED_MODEL_NAME
+            - name: VLLM_BASE_URL
+              value: http://vllm:8000
+            - name: MAX_NEW_TOKENS
+              value: "512"
+            - name: REQUEST_TIMEOUT_S
+              value: "120"
+          ports:
+            - name: http
+              containerPort: 8080
+          resources:
+            requests:
+              cpu: 250m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+          # /ready checks that vLLM is up and serving MODEL_NAME, so traffic only reaches a usable gateway.
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

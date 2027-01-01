@@ -1,0 +1,9 @@
+# Optional: requires the Prometheus Operator CRDs (monitoring.coreos.com/v1). Enable from an overlay with
+#   components:
+#     - ../../components/servicemonitor
+# Clusters without the operator can rely on the prometheus.io/* pod annotations in base/ instead.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+resources:
+  - servicemonitor.yaml

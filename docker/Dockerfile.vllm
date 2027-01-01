@@ -1,0 +1,39 @@
+# vLLM OpenAI-compatible server for a merged GSM8K checkpoint (see src/serving/export_merged.py).
+#
+# Bake the weights into the image so the image tag identifies the model version (Argo CD rollback = tag rollback):
+#   docker buildx build -f docker/Dockerfile.vllm \
+#     --build-context model=./checkpoints/qwen-gsm8k-final-merged \
+#     --build-arg MODEL_DIRNAME=qwen-gsm8k-final-merged --build-arg SERVED_MODEL_NAME=qwen-gsm8k-grpo-v1 \
+#     -t ghcr.io/abhishekpalle1/gsm8k-vllm:grpo-v1 .
+# Without --build-context the model stage is empty and weights must be mounted at MODEL_PATH at runtime.
+# Runtime knobs (env): ENABLE_PREFIX_CACHING, GPU_MEMORY_UTILIZATION, MAX_MODEL_LEN, DTYPE, MAX_NUM_SEQS,
+# MAX_NUM_BATCHED_TOKENS, VLLM_EXTRA_ARGS.
+ARG VLLM_IMAGE=vllm/vllm-openai:v0.11.0
+
+FROM scratch AS model
+
+FROM ${VLLM_IMAGE}
+
+ARG MODEL_DIRNAME=qwen-gsm8k-final-merged
+ARG SERVED_MODEL_NAME=qwen-gsm8k
+ARG ENABLE_PREFIX_CACHING=true
+ARG GPU_MEMORY_UTILIZATION=0.90
+ARG MAX_MODEL_LEN=2048
+
+ENV MODEL_PATH=/models/${MODEL_DIRNAME} \
+    SERVED_MODEL_NAME=${SERVED_MODEL_NAME} \
+    ENABLE_PREFIX_CACHING=${ENABLE_PREFIX_CACHING} \
+    GPU_MEMORY_UTILIZATION=${GPU_MEMORY_UTILIZATION} \
+    MAX_MODEL_LEN=${MAX_MODEL_LEN} \
+    DTYPE=bfloat16 \
+    PORT=8000 \
+    VLLM_EXTRA_ARGS="" \
+    HF_HUB_OFFLINE=1 \
+    VLLM_NO_USAGE_STATS=1
+
+COPY --from=model / /models/${MODEL_DIRNAME}/
+COPY docker/vllm-entrypoint.sh /usr/local/bin/vllm-entrypoint.sh
+RUN chmod 0755 /usr/local/bin/vllm-entrypoint.sh
+
+EXPOSE 8000
+ENTRYPOINT ["/usr/local/bin/vllm-entrypoint.sh"]

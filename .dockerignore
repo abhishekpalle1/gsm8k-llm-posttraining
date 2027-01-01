@@ -1,0 +1,25 @@
+# Build context is the repo root. Model weights are passed separately via `--build-context model=...`.
+.git
+.github
+.venv
+venv
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.ruff_cache
+.mypy_cache
+.ipynb_checkpoints
+checkpoints
+data
+reports
+wandb
+outputs
+logs
+notebooks
+tests
+docs
+deploy
+configs
+*.md
+.env
+.env.*
