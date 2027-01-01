@@ -2,16 +2,16 @@
 
 Investigated how supervised fine-tuning, rejection sampling, and reinforcement learning affect mathematical reasoning and structured output in `Qwen/Qwen2.5-1.5B-Instruct`.
 
-Standard SFT raised format compliance from **87.5% to 99.8%** but reduced flexible math accuracy from **66.6% to 58.8%**. Training on the model’s own verified solutions through RFT reversed that decline. The final RFT → GRPO pipeline achieved **68.9% strict exact match (+10.3 pp)**, **68.9% flexible exact match (+2.3 pp)**, and **99.5% format compliance** on the held-out 1,319-question GSM8K test set.
-
-All completed experiments ran on a single **32 GB Apple Silicon Mac** using PyTorch, Transformers, TRL, and PEFT. The implementation includes deterministic reward verification, training-data audits, checkpoint merge validation, and reproducible evaluation.
-
 The pipelines use four building blocks:
 
 - **Base Model:** the unmodified `Qwen/Qwen2.5-1.5B-Instruct` model, evaluated as-is.
-- **SFT (Supervised Fine-Tuning):** standard LoRA with teacher forcing on cleaned, human-written GSM8K worked solutions.
-- **RFT (Rejection-sampling Fine-Tuning):** standard LoRA with teacher forcing on the base model's own sampled solutions, keeping only those with valid XML and a correct answer.
-- **GRPO (Group Relative Policy Optimization):** reinforcement learning with deterministic math rewards (on-policy rollouts graded by Python verifiers).
+- **Supervised Fine-Tuning (SFT):** standard LoRA with teacher forcing on cleaned, human-written GSM8K worked solutions.
+- **Rejection-sampling Fine-Tuning (RFT):** standard LoRA with teacher forcing on the base model's own sampled solutions, keeping only those with valid XML and a correct answer.
+- **Group Relative Policy Optimization (GRPO):** reinforcement learning with deterministic math rewards (on-policy rollouts graded by Python verifiers).
+
+All completed experiments ran on a single **32 GB Apple Silicon Mac** using PyTorch, Transformers, TRL, and PEFT. The implementation includes deterministic reward verification, training-data audits, checkpoint merge validation, and reproducible evaluation.
+
+Standard SFT raised format compliance from **87.5% to 99.8%** but reduced flexible math accuracy from **66.6% to 58.8%**. Training on the model’s own verified solutions through RFT reversed that decline. The final RFT → GRPO pipeline achieved **68.9% strict exact match (+10.3 pp)**, **68.9% flexible exact match (+2.3 pp)**, and **99.5% format compliance** on the held-out 1,319-question GSM8K test set.
 
 **How stages chain (`Base → SFT/RFT → GRPO`):** each supervised stage trains a LoRA adapter on the unmodified base model and merges it back into the base weights; GRPO then trains a **fresh LoRA adapter** on top of that merged model. Each iteration starts fresh from the base model.
 
