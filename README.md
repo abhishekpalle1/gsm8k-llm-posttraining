@@ -24,8 +24,8 @@ All results below are on the untouched 1,319-question GSM8K test set (`data/proc
 | Branch | Greedy Exact Match (Strict XML) | Greedy Exact Match (Flexible) | Format Compliance | Avg Tokens |
 | :--- | :---: | :---: | :---: | :---: |
 | **Base Model** (`Qwen/Qwen2.5-1.5B-Instruct`) | 58.6% | 66.6% | 87.5% | 155.0 |
-| **Iteration 1:** Base → SFT → GRPO | 58.6% (0.0 pp) | 58.6% (−8.0 pp) | 99.8% (+12.3 pp) | 100.0 |
-| **Iteration 2:** Base → RFT → GRPO v1 | **68.9% (+10.3 pp)** | **68.9% (+2.3 pp)** | **99.5% (+12.0 pp)** | 157.7 |
+| **Iteration 1:** Base → SFT → GRPO | 58.6%<br>(0.0 pp) | 58.6%<br>(−8.0 pp) | 99.8%<br>(+12.3 pp) | 100.0 |
+| **Iteration 2:** Base → RFT → GRPO v1 | **68.9%<br>(+10.3 pp)** | **68.9%<br>(+2.3 pp)** | **99.5%<br>(+12.0 pp)** | 157.7 |
 
 ### Iteration 1: Base → SFT → GRPO (Completed)
 
