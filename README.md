@@ -99,10 +99,10 @@ All iterations build on the same data splits, base model (`Qwen/Qwen2.5-1.5B-Ins
 
 | Iteration | Warm-Start | RL Stage | Status |
 | :--- | :--- | :--- | :--- |
-| **Iteration 1** | SFT (human-written solutions) | GRPO (`lr=1e-6`, `beta=0.04`, 300 steps, pre-format-gate) | Completed |
-| **Iteration 2** | RFT (base-model rejection sampling) | GRPO v1 (format-gated) & GRPO v2 (`lr=5e-6`, `beta=0.01`, 800 steps) | Completed |
-| **Iteration 3** | None (base model directly) | GRPO v2 settings (format-gated) | Future work |
-| **Iteration 4** | TBD | Scaled-up GRPO (`G=16`, CUDA `bfloat16`) | Future work |
+| **Iteration&nbsp;1** | SFT (human-written solutions) | GRPO (`lr=1e-6`, `beta=0.04`, 300 steps, pre-format-gate) | Completed |
+| **Iteration&nbsp;2** | RFT (base-model rejection sampling) | GRPO v1 (format-gated) & GRPO v2 (`lr=5e-6`, `beta=0.01`, 800 steps) | Completed |
+| **Iteration&nbsp;3** | None (base model directly) | GRPO v2 settings (format-gated) | Future&nbsp;work |
+| **Iteration&nbsp;4** | TBD | Scaled-up GRPO (`G=16`, CUDA `bfloat16`) | Future&nbsp;work |
 
 ### Shared Foundations (Data & Evaluation)
 
