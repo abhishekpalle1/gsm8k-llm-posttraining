@@ -1,0 +1,39 @@
+{
+  "greedy": {
+    "num_examples": 1319,
+    "greedy_em": 0.7263078089461713,
+    "greedy_em_strict": 0.7263078089461713,
+    "format_compliance": 0.9886277482941622,
+    "conditional_accuracy": 0.7346625766871165,
+    "format_valid_but_wrong_rate": 0.2623199393479909,
+    "mean_completion_length": 173.74981046247157,
+    "mean_length_correct": 160.97807933194156,
+    "mean_length_incorrect": 207.6426592797784,
+    "clipped_ratio": 0.011372251705837756
+  },
+  "sampled": {
+    "samples_per_example": 4,
+    "pass@1": 0.7022365428354814,
+    "pass@4": 0.8612585291887794,
+    "pass@1_strict": 0.7014783927217589,
+    "pass@4_strict": 0.8612585291887794,
+    "sampled_format_compliance": 0.9901440485216073,
+    "sampled_mean_completion_length": 170.69048521607277,
+    "sampled_clipped_ratio": 0.007202426080363912
+  },
+  "run": {
+    "name": "rft_grpo_v2",
+    "model": "./checkpoints/qwen-gsm8k-rft-merged",
+    "adapters": [
+      "./checkpoints/qwen-gsm8k-rft-grpo-v2"
+    ],
+    "data": "data/processed/test.jsonl",
+    "num_examples": 1319,
+    "device": "mps",
+    "dtype": "torch.float32",
+    "max_new_tokens": 512,
+    "sample_temperature": 0.7,
+    "wall_time_sec": 14881.3,
+    "peak_memory_gb": 9.801760768
+  }
+}
