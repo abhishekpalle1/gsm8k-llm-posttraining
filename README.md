@@ -11,7 +11,7 @@ The pipelines use four building blocks:
 
 All completed experiments ran on a single **32 GB Apple Silicon Mac** using PyTorch, Transformers, TRL, and PEFT. The implementation includes deterministic reward verification, training-data audits, checkpoint merge validation, and reproducible evaluation.
 
-Standard SFT raised format compliance from **87.5% to 99.8%** but reduced flexible math accuracy from **66.6% to 58.8%**. Training on the model’s own verified solutions through RFT reversed that decline. The final RFT → GRPO pipeline achieved **68.9% strict exact match (+10.3 pp)**, **68.9% flexible exact match (+2.3 pp)**, and **99.5% format compliance** on the held-out 1,319-question GSM8K test set.
+Standard SFT raised format compliance from **87.5% to 99.8%** but reduced flexible math accuracy from **66.6% to 58.8%**. Training on the model’s own verified solutions through RFT reversed that decline (**+9.6 pp** strict exact match), and GRPO v2 on top of RFT added another **+4.4 pp**. The final RFT → GRPO v2 pipeline achieved **72.6% strict exact match (+14.0 pp)**, **72.6% flexible exact match (+6.0 pp)**, and **98.9% format compliance** on the held-out 1,319-question GSM8K test set.
 
 **How stages chain (`Base → SFT/RFT → GRPO`):** each supervised stage trains a LoRA adapter on the unmodified base model and merges it back into the base weights; GRPO then trains a **fresh LoRA adapter** on top of that merged model. Each iteration starts fresh from the base model.
 
@@ -25,7 +25,7 @@ All results below are on the untouched 1,319-question GSM8K test set (`data/proc
 | :--- | :---: | :---: | :---: | :---: |
 | **Base Model** (`Qwen/Qwen2.5-1.5B-Instruct`) | 58.6% | 66.6% | 87.5% | 155.0 |
 | **Iteration 1:** Base → SFT → GRPO | 58.6%<br>(0.0 pp) | 58.6%<br>(−8.0 pp) | 99.8%<br>(+12.3 pp) | 100.0 |
-| **Iteration 2:** Base → RFT → GRPO v1 | **68.9%<br>(+10.3 pp)** | **68.9%<br>(+2.3 pp)** | **99.5%<br>(+12.0 pp)** | 157.7 |
+| **Iteration 2:** Base → RFT → GRPO v2 | **72.6%<br>(+14.0 pp)** | **72.6%<br>(+6.0 pp)** | **98.9%<br>(+11.4 pp)** | 173.7 |
 
 ### Iteration 1: Base → SFT → GRPO (Completed)
 
@@ -56,38 +56,40 @@ Each delta in parentheses shows the change **from the immediately preceding stag
   1. **Training-data distribution mismatch (hypothesis):** after SFT on short human-written rationales, average output length fell from 155.0 to 99.5 tokens and flexible Greedy Exact Match dropped from 66.6% to 58.8% (−7.8 pp). Response length may contribute to the regression, but the experiment does not isolate its effect.
   2. **Conservative GRPO step size (hypothesis):** `lr=1e-6` over 300 steps may have limited the gain over SFT.
 
-### Iteration 2: Base → RFT → GRPO (v1 Complete; v2 Pending)
+### Iteration 2: Base → RFT → GRPO (Completed)
 
-To test the terse-data hypothesis, Iteration 2 starts fresh from the base model—**not** on top of Iteration 1. Each delta in parentheses shows the change **from the immediately preceding stage** (RFT vs. Base; GRPO v1 vs. RFT).
+To test the terse-data hypothesis, Iteration 2 starts fresh from the base model—**not** on top of Iteration 1. Each delta in parentheses shows the change **from the immediately preceding stage** (RFT vs. Base; GRPO v1 and GRPO v2 each vs. RFT, since both train on top of the same merged RFT weights).
 
 - **RFT:** sampled 4 responses (T=0.7) from the base model on each of the 2,000 `sft_train` prompts and kept the first valid-XML correct solution. This yielded 1,703 model-generated training examples (~146 tokens mean), trained with the same LoRA SFT config (`r=16, alpha=32`, 2 epochs).
 - **GRPO v1:** `loss_type=dapo`, `lr=1e-6`, `beta=0.04`, `max_steps=300` (matching Iteration 1, with format-gated accuracy reward—wrong-XML right answers score `0.0`). Trained as a fresh LoRA on top of the merged RFT weights.
+- **GRPO v2:** `loss_type=dapo`, `lr=5e-6`, `beta=0.01`, `max_steps=800` (`configs/grpo_v2_config.yaml`). Compared with v1, it uses a 5× higher learning rate, a 4× weaker KL penalty, and 2.7× more steps; group size (`G=4`), rewards, and training prompts are unchanged. Also trained as a fresh LoRA on top of the same merged RFT weights.
 
-| Metric | Base Model | RFT *(Δ vs. Base)* | GRPO v1 *(Δ vs. RFT)* |
-| :--- | :---: | :---: | :---: |
-| Greedy Exact Match (Strict XML) | 58.6% | 68.2% (+9.6 pp) | 68.9% (+0.7 pp) |
-| Greedy Exact Match (Flexible) | 66.6% | 68.2% (+1.6 pp) | 68.9% (+0.7 pp) |
-| Format Compliance | 87.5% | 99.4% (+11.9 pp) | 99.5% (+0.1 pp) |
-| Conditional Accuracy | 67.0% | 68.6% (+1.6 pp) | 69.2% (+0.6 pp) |
-| Format-Valid but Wrong* | 28.9% | 31.2% (+2.3 pp) | 30.6% (−0.6 pp) |
-| Pass@1 (T=0.7, Flex) | 60.5% | 67.3% (+6.8 pp) | 67.3% (0.0 pp) |
-| Pass@4 (T=0.7, Flex) | 84.6% | 85.7% (+1.1 pp) | 84.6% (−1.1 pp) |
-| Avg Tokens (All) | 155.0 | 156.0 (+1.0) | 157.7 (+1.7) |
-| Clipped Ratio (512 new tokens) | 0.5% | 0.6% | 0.5% |
-| Train Wall Time (h)* | N/A | 1.66 | 2.00 |
-| Eval Wall Time (h)* | 3.48 | 3.59 | 3.55 |
+| Metric | Base Model | RFT *(Δ vs. Base)* | GRPO v1 *(Δ vs. RFT)* | GRPO v2 *(Δ vs. RFT)* |
+| :--- | :---: | :---: | :---: | :---: |
+| Greedy Exact Match (Strict XML) | 58.6% | 68.2% (+9.6 pp) | 68.9% (+0.7 pp) | **72.6% (+4.4 pp)** |
+| Greedy Exact Match (Flexible) | 66.6% | 68.2% (+1.6 pp) | 68.9% (+0.7 pp) | **72.6% (+4.4 pp)** |
+| Format Compliance | 87.5% | 99.4% (+11.9 pp) | 99.5% (+0.1 pp) | 98.9% (−0.5 pp) |
+| Conditional Accuracy | 67.0% | 68.6% (+1.6 pp) | 69.2% (+0.6 pp) | 73.5% (+4.9 pp) |
+| Format-Valid but Wrong* | 28.9% | 31.2% (+2.3 pp) | 30.6% (−0.6 pp) | 26.2% (−5.0 pp) |
+| Pass@1 (T=0.7, Flex) | 60.5% | 67.3% (+6.8 pp) | 67.3% (0.0 pp) | 70.2% (+2.9 pp) |
+| Pass@4 (T=0.7, Flex) | 84.6% | 85.7% (+1.1 pp) | 84.6% (−1.1 pp) | 86.1% (+0.4 pp) |
+| Avg Tokens (All) | 155.0 | 156.0 (+1.0) | 157.7 (+1.7) | 173.7 (+17.7) |
+| Clipped Ratio (512 new tokens) | 0.5% | 0.6% | 0.5% | 1.1% |
+| Train Wall Time (h)* | N/A | 1.66 | 2.00 | 5.90 |
+| Eval Wall Time (h)* | 3.48 | 3.59 | 3.55 | 4.13 |
 
-*\*Footnotes (1)–(2) from Iteration 1 apply. RFT training: 5,991.9 s, 2 epochs / 214 steps, final `train_loss` 0.1609, `mean_token_accuracy` 0.9521. GRPO v1 training: 7,204.0 s, 300 steps.*
+*\*Footnotes (1)–(2) from Iteration 1 apply. RFT training: 5,991.9 s, 2 epochs / 214 steps, final `train_loss` 0.1609, `mean_token_accuracy` 0.9521. GRPO v1 training: 7,204.0 s, 300 steps. GRPO v2 training: 21,228.8 s, 800 steps (~15% of one epoch over the 5,173 `grpo_train` prompts), final KL 0.003.*
 
 - **RFT lifted accuracy without compressing outputs:** strict Greedy Exact Match jumped **+9.6 pp** (58.6% → 68.2%; flexible and strict round identically: `0.6823` vs. `0.6816`, one prompt apart), Format Compliance hit 99.4%, and output length stayed natural (~156 tokens)—supporting the terse-data hypothesis from Iteration 1.
 - **GRPO v1 added a small gain (+0.7 pp):** strict Greedy Exact Match moved 68.2% → 68.9% (899 → 909 of 1,319 prompts), while flexible Pass@4 dipped 85.7% → 84.6%. Possible bottlenecks include conservative step size (`lr=1e-6`, `beta=0.04`, 300 steps) and small rollout groups (`G=4`), where `frac_reward_zero_std` in `reports/rft_grpo_train_summary.json` ranged from 0.2 to 0.9 across the 30 logged steps (median 0.6), giving those groups zero within-group reward advantage. These diagnostics do not establish how much either factor limited accuracy.
-- **Strict sampled companions (Base → RFT → GRPO v1):** `pass@1_strict` 41.9% → 67.1% → 67.1%, `pass@4_strict` 75.4% → 85.6% → 84.6%, `sampled_format_compliance` 66.8% → 99.1% → 99.2%.
+- **GRPO v2 turned RL into a real gain (+4.4 pp):** strict Greedy Exact Match rose 68.2% → 72.6% (899 → 958 of 1,319 prompts, vs. 909 for v1). The gain came from reasoning, not formatting: Conditional Accuracy rose +4.9 pp and Format-Valid but Wrong fell −5.0 pp, while Format Compliance stayed ~99%. Pass@1 rose +2.9 pp but Pass@4 barely moved (+0.4 pp), so GRPO mainly made the model pick answers it could already reach in 4 samples more reliably, rather than solving new problems. This supports the conservative-step-size hypothesis; because v2 changed learning rate, KL penalty, and step count together, the gain cannot be attributed to any single setting.
+- **Costs of v2:** outputs grew ~18 tokens (156.0 → 173.7), the clipped ratio roughly doubled (0.6% → 1.1%), and Format Compliance dipped 0.5 pp. `frac_reward_zero_std` still ranged from 0.2 to 1.0 across the 80 logged steps (median 0.6), so small groups (`G=4`) remain a bottleneck (`reports/rft_grpo_v2_train_summary.json`).
+- **Strict sampled metrics (Base → RFT → GRPO v1 / GRPO v2):** `pass@1_strict` 41.9% → 67.1% → 67.1% / 70.1%, `pass@4_strict` 75.4% → 85.6% → 84.6% / 86.1%, `sampled_format_compliance` 66.8% → 99.1% → 99.2% / 99.0%.
 
-### Next Experiments
+### Future Work (Not Yet Run)
 
-- **Iteration 2 — GRPO v2 (pending):** `configs/grpo_v2_config.yaml` on top of merged RFT weights, testing a 5× higher learning rate (`1e-6` → `5e-6`), weaker KL penalty (`beta` `0.04` → `0.01`), and >2.5× more steps (`300` → `800`). Loss type (`dapo`), group size (`G=4`), and rewards remain unchanged.
-- **Iteration 3 — Base → GRPO (planned):** Fresh LoRA trained directly on `Qwen/Qwen2.5-1.5B-Instruct` with no supervised warm-start, using the same GRPO hyperparameters and format-gated rewards as Iteration 2.
-- **Iteration 4 — Scaled-Up GRPO on CUDA (future work, out of scope):** `loss_type=dapo`, `num_generations=16`, `per_device_train_batch_size=4`, `gradient_accumulation_steps=8`, `num_train_epochs=4`, `learning_rate=5e-6`, LoRA `r=32` on a dedicated CUDA GPU (e.g., A100 or L40S) in `bfloat16`. A 4× larger group sharply reduces all-same-reward groups compared with `G=4`.
+- **Iteration 3 — Base → GRPO (future work):** Fresh LoRA trained directly on `Qwen/Qwen2.5-1.5B-Instruct` with no supervised warm-start, using the GRPO v2 hyperparameters (`configs/grpo_v2_config.yaml`) and format-gated rewards, to measure how much of Iteration 2's 72.6% depends on the RFT warm-start.
+- **Iteration 4 — Scaled-Up GRPO on CUDA (future work):** `loss_type=dapo`, `num_generations=16`, `per_device_train_batch_size=4`, `gradient_accumulation_steps=8`, `num_train_epochs=4`, `learning_rate=5e-6`, LoRA `r=32` on a dedicated CUDA GPU (e.g., A100 or L40S) in `bfloat16`. A 4× larger group sharply reduces all-same-reward groups compared with `G=4`.
 
 ## Pipeline
 
@@ -97,9 +99,9 @@ All iterations build on the same data splits, base model (`Qwen/Qwen2.5-1.5B-Ins
 
 | Iteration | Warm-Start | RL Stage | Status |
 | :--- | :--- | :--- | :--- |
-| **Iteration 1** | SFT (human-written solutions) | GRPO v1 (`lr=1e-6`, `beta=0.04`, 300 steps, pre-format-gate) | Completed |
-| **Iteration 2** | RFT (base-model rejection sampling) | GRPO v1 (format-gated) & GRPO v2 (`lr=5e-6`, `beta=0.01`, 800 steps) | v1 complete; v2 pending |
-| **Iteration 3** | None (base model directly) | GRPO (format-gated) | Planned |
+| **Iteration 1** | SFT (human-written solutions) | GRPO (`lr=1e-6`, `beta=0.04`, 300 steps, pre-format-gate) | Completed |
+| **Iteration 2** | RFT (base-model rejection sampling) | GRPO v1 (format-gated) & GRPO v2 (`lr=5e-6`, `beta=0.01`, 800 steps) | Completed |
+| **Iteration 3** | None (base model directly) | GRPO v2 settings (format-gated) | Future work |
 | **Iteration 4** | TBD | Scaled-up GRPO (`G=16`, CUDA `bfloat16`) | Future work |
 
 ### Shared Foundations (Data & Evaluation)
@@ -319,5 +321,5 @@ checkpoints/        adapters and merged weights (gitignored)
 | GRPO | LoRA adapter `./checkpoints/qwen-gsm8k-grpo`, trained on top of the merged SFT weights |
 | RFT | LoRA adapter `./checkpoints/qwen-gsm8k-rft` (+ merged `./checkpoints/qwen-gsm8k-rft-merged`), trained on 1,703 rejection-sampled long-trace examples (mean ~146 tokens) |
 | RFT-GRPO v1 | LoRA adapter `./checkpoints/qwen-gsm8k-rft-grpo`, trained on top of `./checkpoints/qwen-gsm8k-rft-merged` |
-| RFT-GRPO v2 (pending) | LoRA adapter `./checkpoints/qwen-gsm8k-rft-grpo-v2` (`configs/grpo_v2_config.yaml`), trained on top of `./checkpoints/qwen-gsm8k-rft-merged` |
-| Base-GRPO (planned) | Not yet trained (GRPO with a fresh LoRA directly on `Qwen/Qwen2.5-1.5B-Instruct`) |
+| RFT-GRPO v2 | LoRA adapter `./checkpoints/qwen-gsm8k-rft-grpo-v2` (`configs/grpo_v2_config.yaml`), trained on top of `./checkpoints/qwen-gsm8k-rft-merged` |
+| Base-GRPO (future work) | Not yet trained (GRPO with a fresh LoRA directly on `Qwen/Qwen2.5-1.5B-Instruct`) |
